@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.models.config import AppConfig
 from app.models.user import User
 from app.schemas.token import TokenPayload
 
@@ -104,3 +105,17 @@ async def get_current_admin_user(
             detail="The user doesn't have enough privileges",
         )
     return current_user
+
+
+async def get_system_config(db: AsyncSession = Depends(get_db)) -> AppConfig:
+    """Shared FastAPI dependency: fetch the singleton AppConfig row (id=1).
+    Auto-creates a default config row on first call if none exists.
+    """
+    result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
+    config = result.scalar_one_or_none()
+    if not config:
+        config = AppConfig(id=1)
+        db.add(config)
+        await db.commit()
+        await db.refresh(config)
+    return config

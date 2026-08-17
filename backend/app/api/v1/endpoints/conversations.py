@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_active_user, get_db
+from app.api.deps import get_current_active_user, get_db, get_system_config
 from app.models.character import Character
 from app.models.config import AppConfig
 from app.models.conversation import Conversation
@@ -30,15 +30,6 @@ from app.services.gemini import summarize_conversation_history
 router = APIRouter()
 
 
-async def get_system_config(db: AsyncSession) -> AppConfig:
-    result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
-    config = result.scalar_one_or_none()
-    if not config:
-        config = AppConfig(id=1)
-        db.add(config)
-        await db.commit()
-        await db.refresh(config)
-    return config
 
 
 @router.post("", response_model=ConversationResponse, status_code=status.HTTP_201_CREATED)

@@ -266,7 +266,7 @@ export default function LoginPage() {
                 type="email"
                 required
                 autoComplete="email"
-                placeholder="realbayajitislam@gmail.com"
+                placeholder="admin@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#14141A] border border-zinc-800 text-cyan-200 text-xs font-mono focus:border-cyan-500 outline-none transition-all placeholder-zinc-600"

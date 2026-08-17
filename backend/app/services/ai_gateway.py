@@ -105,7 +105,10 @@ async def generate_companion_ai_response(
 
             for m in target_models:
                 try:
-                    response = client.models.generate_content(
+                    # Run the blocking Gemini SDK call in a thread pool to avoid
+                    # blocking the FastAPI event loop during AI inference.
+                    response = await asyncio.to_thread(
+                        client.models.generate_content,
                         model=m,
                         contents=contents,
                         config=gen_config,
@@ -257,15 +260,23 @@ async def generate_companion_ai_response_stream(
 
             for m in target_models:
                 try:
-                    response_stream = client.models.generate_content_stream(
-                        model=m,
-                        contents=contents,
-                        config=gen_config,
-                    )
-                    for chunk in response_stream:
-                        if chunk.text:
-                            stream_success = True
-                            yield chunk.text
+                    # The Gemini streaming SDK is also synchronous — collect all
+                    # chunks in a thread to avoid blocking the event loop per chunk.
+                    def _collect_stream(mdl: str) -> list[str]:
+                        chunks: list[str] = []
+                        for chunk in client.models.generate_content_stream(
+                            model=mdl,
+                            contents=contents,
+                            config=gen_config,
+                        ):
+                            if chunk.text:
+                                chunks.append(chunk.text)
+                        return chunks
+
+                    collected = await asyncio.to_thread(_collect_stream, m)
+                    for text in collected:
+                        stream_success = True
+                        yield text
                     if stream_success:
                         return
                 except Exception as err:

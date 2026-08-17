@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Union
@@ -59,6 +60,13 @@ def verify_refresh_token(token: str) -> Optional[str]:
 def generate_otp_code() -> str:
     """Generate a cryptographically secure 6-digit numeric OTP code."""
     return f"{secrets.randbelow(900000) + 100000}"
+
+
+def hash_otp(otp_code: str) -> str:
+    """Return the SHA-256 hex digest of an OTP code for safe at-rest storage.
+    The raw code is sent to the user; only the hash is stored in the database.
+    """
+    return hashlib.sha256(otp_code.encode("utf-8")).hexdigest()
 
 
 def verify_google_id_token(id_token_str: str, client_id: Optional[str] = None) -> Optional[Dict[str, Any]]:

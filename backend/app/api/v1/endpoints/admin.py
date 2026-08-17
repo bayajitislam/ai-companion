@@ -551,43 +551,89 @@ async def clear_all_system_error_logs(
 async def list_all_users(
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
+    limit: int = 50,
+    offset: int = 0,
+    search: Optional[str] = None,
+    filter: Optional[str] = None,  # all | active | banned | verified | google | premium
 ) -> Any:
-    """List all registered users with verification status, VIP Premium flag, and total token usage."""
-    result = await db.execute(select(User).order_by(User.created_at.desc()))
+    """List registered users with pagination, search, and filter support.
+    Uses bulk aggregation to avoid N+1 queries on token/conversation counts.
+    """
+    query = select(User)
+
+    # Server-side search by email or full_name
+    if search:
+        term = f"%{search.lower()}%"
+        from sqlalchemy import or_
+        query = query.where(
+            or_(
+                func.lower(User.email).like(term),
+                func.lower(User.full_name).like(term),
+            )
+        )
+
+    # Server-side filter
+    if filter == "active":
+        query = query.where(User.is_active == True)  # noqa: E712
+    elif filter == "banned":
+        query = query.where(User.is_active == False)  # noqa: E712
+    elif filter == "verified":
+        query = query.where(User.is_verified == True)  # noqa: E712
+    elif filter == "google":
+        query = query.where(User.google_id.isnot(None))
+    elif filter == "premium":
+        query = query.where(User.is_premium == True)  # noqa: E712
+
+    # Total count for pagination metadata
+    count_result = await db.execute(select(func.count()).select_from(query.subquery()))
+    total = count_result.scalar() or 0
+
+    # Paginated user fetch
+    result = await db.execute(query.order_by(User.created_at.desc()).limit(limit).offset(offset))
     users = result.scalars().all()
 
-    user_list = []
-    for u in users:
-        token_sum = (
-            await db.execute(
-                select(func.sum(Message.tokens_used))
-                .join(Conversation, Message.conversation_id == Conversation.id)
-                .where(Conversation.user_id == u.id)
-            )
-        ).scalar() or 0
+    if not users:
+        return []
 
-        conv_count = (
-            await db.execute(
-                select(func.count(Conversation.id))
-                .where(Conversation.user_id == u.id)
-            )
-        ).scalar() or 0
+    user_ids = [u.id for u in users]
 
-        user_list.append(
-            {
-                "id": u.id,
-                "email": u.email,
-                "full_name": u.full_name,
-                "is_active": u.is_active,
-                "is_superuser": u.is_superuser,
-                "is_verified": u.is_verified,
-                "is_premium": u.is_premium,
-                "google_id": u.google_id,
-                "total_tokens_used": token_sum,
-                "total_conversations": conv_count,
-                "created_at": u.created_at,
-            }
+    # Bulk token aggregation — one query for all users, not one per user
+    token_rows = (
+        await db.execute(
+            select(Conversation.user_id, func.sum(Message.tokens_used).label("total_tokens"))
+            .join(Message, Message.conversation_id == Conversation.id)
+            .where(Conversation.user_id.in_(user_ids))
+            .group_by(Conversation.user_id)
         )
+    ).all()
+    token_map = {row.user_id: (row.total_tokens or 0) for row in token_rows}
+
+    # Bulk conversation count — one query for all users
+    conv_rows = (
+        await db.execute(
+            select(Conversation.user_id, func.count(Conversation.id).label("conv_count"))
+            .where(Conversation.user_id.in_(user_ids))
+            .group_by(Conversation.user_id)
+        )
+    ).all()
+    conv_map = {row.user_id: row.conv_count for row in conv_rows}
+
+    user_list = [
+        {
+            "id": u.id,
+            "email": u.email,
+            "full_name": u.full_name,
+            "is_active": u.is_active,
+            "is_superuser": u.is_superuser,
+            "is_verified": u.is_verified,
+            "is_premium": u.is_premium,
+            "google_id": u.google_id,
+            "total_tokens_used": token_map.get(u.id, 0),
+            "total_conversations": conv_map.get(u.id, 0),
+            "created_at": u.created_at,
+        }
+        for u in users
+    ]
 
     return user_list
 

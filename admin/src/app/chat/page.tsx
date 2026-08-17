@@ -148,7 +148,7 @@ export default function ChatStudioPage() {
       };
 
       ws.onerror = (err) => {
-        console.error("WebSocket Connection Error", err);
+        console.warn("WebSocket connection state notice:", err);
         setWsConnected(false);
       };
 

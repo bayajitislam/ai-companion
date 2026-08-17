@@ -1,0 +1,213 @@
+"""Admin user management routes — list, ban, premium, superuser, delete."""
+from typing import Any, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_admin_user, get_db
+from app.models.conversation import Conversation
+from app.models.message import Message
+from app.models.user import User
+from app.services.audit_service import log_admin_action
+from .shared import (
+    AdminUserPremiumUpdate,
+    AdminUserResponse,
+    AdminUserStatusUpdate,
+    AdminUserSuperuserUpdate,
+)
+
+router = APIRouter()
+
+
+@router.get("/users", response_model=List[AdminUserResponse])
+async def list_all_users(
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+    limit: int = 50,
+    offset: int = 0,
+    search: Optional[str] = None,
+    filter: Optional[str] = None,  # all | active | banned | verified | google | premium
+) -> Any:
+    """List registered users with pagination, search, and filter support.
+    Uses bulk aggregation to avoid N+1 queries on token/conversation counts.
+    """
+    query = select(User)
+
+    if search:
+        term = f"%{search.lower()}%"
+        query = query.where(
+            or_(
+                func.lower(User.email).like(term),
+                func.lower(User.full_name).like(term),
+            )
+        )
+
+    if filter == "active":
+        query = query.where(User.is_active == True)  # noqa: E712
+    elif filter == "banned":
+        query = query.where(User.is_active == False)  # noqa: E712
+    elif filter == "verified":
+        query = query.where(User.is_verified == True)  # noqa: E712
+    elif filter == "google":
+        query = query.where(User.google_id.isnot(None))
+    elif filter == "premium":
+        query = query.where(User.is_premium == True)  # noqa: E712
+
+    result = await db.execute(query.order_by(User.created_at.desc()).limit(limit).offset(offset))
+    users = result.scalars().all()
+
+    if not users:
+        return []
+
+    user_ids = [u.id for u in users]
+
+    token_rows = (
+        await db.execute(
+            select(Conversation.user_id, func.sum(Message.tokens_used).label("total_tokens"))
+            .join(Message, Message.conversation_id == Conversation.id)
+            .where(Conversation.user_id.in_(user_ids))
+            .group_by(Conversation.user_id)
+        )
+    ).all()
+    token_map = {row.user_id: (row.total_tokens or 0) for row in token_rows}
+
+    conv_rows = (
+        await db.execute(
+            select(Conversation.user_id, func.count(Conversation.id).label("conv_count"))
+            .where(Conversation.user_id.in_(user_ids))
+            .group_by(Conversation.user_id)
+        )
+    ).all()
+    conv_map = {row.user_id: row.conv_count for row in conv_rows}
+
+    return [
+        {
+            "id": u.id,
+            "email": u.email,
+            "full_name": u.full_name,
+            "is_active": u.is_active,
+            "is_superuser": u.is_superuser,
+            "is_verified": u.is_verified,
+            "is_premium": u.is_premium,
+            "google_id": u.google_id,
+            "total_tokens_used": token_map.get(u.id, 0),
+            "total_conversations": conv_map.get(u.id, 0),
+            "created_at": u.created_at,
+        }
+        for u in users
+    ]
+
+
+@router.put("/users/{user_id}/status")
+async def update_user_active_status(
+    user_id: Any,
+    body: AdminUserStatusUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Ban/Block or activate a user account."""
+    import uuid
+    user_id = uuid.UUID(str(user_id))
+    if user_id == admin_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot ban your own superuser account.",
+        )
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    user.is_active = body.is_active
+    await db.commit()
+    await log_admin_action(
+        db=db, admin_user=admin_user, action="update_user_status",
+        target_type="user", target_id=str(user_id),
+        details=f"User {user.email} is_active set to {body.is_active}",
+    )
+    return {"message": f"User status updated to {'active' if body.is_active else 'banned'}."}
+
+
+@router.put("/users/{user_id}/premium")
+async def update_user_premium_status(
+    user_id: Any,
+    body: AdminUserPremiumUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Grant or revoke VIP Premium status for a user."""
+    import uuid
+    user_id = uuid.UUID(str(user_id))
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    user.is_premium = body.is_premium
+    await db.commit()
+    await log_admin_action(
+        db=db, admin_user=admin_user, action="update_user_premium",
+        target_type="user", target_id=str(user_id),
+        details=f"User {user.email} VIP Premium set to {body.is_premium}",
+    )
+    return {"message": f"User VIP Premium status updated to {body.is_premium}."}
+
+
+@router.put("/users/{user_id}/superuser")
+async def update_user_superuser_status(
+    user_id: Any,
+    body: AdminUserSuperuserUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Promote or demote a user account to Superuser Admin status."""
+    import uuid
+    user_id = uuid.UUID(str(user_id))
+    if user_id == admin_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot modify superuser privileges for your own active account session.",
+        )
+    result = await db.execute(select(User).where(User.id == user_id))
+    target_user = result.scalar_one_or_none()
+    if not target_user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User account not found.")
+
+    target_user.is_superuser = body.is_superuser
+    await db.commit()
+    await log_admin_action(
+        db=db, admin_user=admin_user, action="update_user_superuser",
+        target_type="user", target_id=str(user_id),
+        details=f"User {target_user.email} is_superuser set to {body.is_superuser}",
+    )
+    return {"message": f"User {target_user.email} superuser status set to {body.is_superuser}."}
+
+
+@router.delete("/users/{user_id}")
+async def delete_user_by_admin(
+    user_id: Any,
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Admin delete any user account and associated personal data."""
+    import uuid
+    user_id = uuid.UUID(str(user_id))
+    if user_id == admin_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot delete your own superuser account.",
+        )
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    email = user.email
+    await db.delete(user)
+    await db.commit()
+    await log_admin_action(
+        db=db, admin_user=admin_user, action="delete_user",
+        target_type="user", target_id=str(user_id),
+        details=f"Deleted user {email}",
+    )
+    return {"message": "User account deleted successfully."}

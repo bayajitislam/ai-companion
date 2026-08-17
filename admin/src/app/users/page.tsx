@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { api, AdminUser } from "@/lib/api";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import Toast from "@/components/ui/Toast";
@@ -17,17 +17,25 @@ import {
   Shield,
   Crown,
   Terminal,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
+
+type FilterType = "all" | "active" | "banned" | "verified" | "google" | "premium";
+
+const PAGE_SIZE = 50;
 
 export default function UserManagementPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterType, setFilterType] = useState<"all" | "active" | "banned" | "verified" | "google" | "premium">("all");
+  const [filterType, setFilterType] = useState<FilterType>("all");
   const [actionLoading, setActionLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ msg: string; type: "success" | "error" } | null>(null);
+  const searchDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Confirm Modal State
   const [dialog, setDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -44,21 +52,50 @@ export default function UserManagementPage() {
     onConfirm: () => {},
   });
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async (pg: number, search: string, filter: FilterType) => {
     setLoading(true);
     try {
-      const res = await api.get("/admin/users");
-      setUsers(res.data);
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        offset: String(pg * PAGE_SIZE),
+      });
+      if (search.trim()) params.append("search", search.trim());
+      if (filter !== "all") params.append("filter", filter);
+
+      const res = await api.get(`/admin/users?${params.toString()}`);
+      // Backend returns array; total comes from X-Total-Count header if set,
+      // otherwise we infer from array length for now.
+      const data: AdminUser[] = res.data;
+      setUsers(data);
+      // Use X-Total-Count if available, otherwise estimate
+      const headerTotal = res.headers?.["x-total-count"];
+      setTotal(headerTotal ? parseInt(headerTotal) : pg * PAGE_SIZE + data.length);
     } catch (err) {
       console.error("Failed to fetch users", err);
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  // Re-fetch when page or filter changes immediately
+  useEffect(() => {
+    fetchUsers(page, searchTerm, filterType);
+  }, [page, filterType]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Debounce search input to avoid hammering the API on every keystroke
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value);
+    if (searchDebounce.current) clearTimeout(searchDebounce.current);
+    searchDebounce.current = setTimeout(() => {
+      setPage(0);
+      fetchUsers(0, value, filterType);
+    }, 400);
   };
 
-  useEffect(() => {
-    fetchUsers();
-  }, []);
+  const handleFilterChange = (f: FilterType) => {
+    setFilterType(f);
+    setPage(0);
+  };
 
   const openPremiumDialog = (user: AdminUser) => {
     const newPremium = !user.is_premium;
@@ -79,18 +116,10 @@ export default function UserManagementPage() {
     setActionLoading(true);
     try {
       await api.put(`/admin/users/${user.id}/premium`, { is_premium: newPremium });
-      setUsers((prev) =>
-        prev.map((u) => (u.id === user.id ? { ...u, is_premium: newPremium } : u))
-      );
-      setToastMessage({
-        msg: `User '${user.email}' VIP Premium status updated to ${newPremium ? "VIP Member" : "Free User"}.`,
-        type: "success",
-      });
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, is_premium: newPremium } : u)));
+      setToastMessage({ msg: `User '${user.email}' VIP status set to ${newPremium ? "VIP Member" : "Free User"}.`, type: "success" });
     } catch (err: any) {
-      setToastMessage({
-        msg: err.response?.data?.detail || "Failed to update VIP status.",
-        type: "error",
-      });
+      setToastMessage({ msg: err.response?.data?.detail || "Failed to update VIP status.", type: "error" });
     } finally {
       setActionLoading(false);
       setDialog((prev) => ({ ...prev, isOpen: false }));
@@ -103,7 +132,7 @@ export default function UserManagementPage() {
       isOpen: true,
       title: newSuperuser ? "Promote User to Superuser Admin" : "Revoke Superuser Admin Status",
       description: newSuperuser
-        ? `Are you sure you want to PROMOTE '${user.email}' to Superuser Admin? They will have full read/write administrative access to all backend controls, system vaults, and user records.`
+        ? `Are you sure you want to PROMOTE '${user.email}' to Superuser Admin? They will have full read/write administrative access.`
         : `Are you sure you want to REVOKE Superuser Admin status from '${user.email}'?`,
       confirmText: newSuperuser ? "Promote to Admin" : "Revoke Admin",
       variant: newSuperuser ? "info" : "warning",
@@ -116,18 +145,10 @@ export default function UserManagementPage() {
     setActionLoading(true);
     try {
       await api.put(`/admin/users/${user.id}/superuser`, { is_superuser: newSuperuser });
-      setUsers((prev) =>
-        prev.map((u) => (u.id === user.id ? { ...u, is_superuser: newSuperuser } : u))
-      );
-      setToastMessage({
-        msg: `User '${user.email}' superuser status updated to ${newSuperuser ? "Superuser Admin" : "Regular User"}.`,
-        type: "success",
-      });
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, is_superuser: newSuperuser } : u)));
+      setToastMessage({ msg: `User '${user.email}' superuser status updated.`, type: "success" });
     } catch (err: any) {
-      setToastMessage({
-        msg: err.response?.data?.detail || "Failed to update superuser status.",
-        type: "error",
-      });
+      setToastMessage({ msg: err.response?.data?.detail || "Failed to update superuser status.", type: "error" });
     } finally {
       setActionLoading(false);
       setDialog((prev) => ({ ...prev, isOpen: false }));
@@ -141,7 +162,7 @@ export default function UserManagementPage() {
       title: newStatus ? "Unban Account" : "Ban Account",
       description: newStatus
         ? `Are you sure you want to restore access for user '${user.email}'?`
-        : `Are you sure you want to BAN user '${user.email}'? They will no longer be able to log in or use chat features.`,
+        : `Are you sure you want to BAN user '${user.email}'? They will no longer be able to log in.`,
       confirmText: newStatus ? "Unban User" : "Ban User",
       variant: newStatus ? "info" : "warning",
       onConfirm: () => executeToggleStatus(user),
@@ -153,18 +174,10 @@ export default function UserManagementPage() {
     setActionLoading(true);
     try {
       await api.put(`/admin/users/${user.id}/status`, { is_active: newStatus });
-      setUsers((prev) =>
-        prev.map((u) => (u.id === user.id ? { ...u, is_active: newStatus } : u))
-      );
-      setToastMessage({
-        msg: `User '${user.email}' status updated to ${newStatus ? "Active" : "Banned"}.`,
-        type: "success",
-      });
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, is_active: newStatus } : u)));
+      setToastMessage({ msg: `User '${user.email}' status updated to ${newStatus ? "Active" : "Banned"}.`, type: "success" });
     } catch (err: any) {
-      setToastMessage({
-        msg: err.response?.data?.detail || "Failed to update user status.",
-        type: "error",
-      });
+      setToastMessage({ msg: err.response?.data?.detail || "Failed to update user status.", type: "error" });
     } finally {
       setActionLoading(false);
       setDialog((prev) => ({ ...prev, isOpen: false }));
@@ -187,36 +200,16 @@ export default function UserManagementPage() {
     try {
       await api.delete(`/admin/users/${user.id}`);
       setUsers((prev) => prev.filter((u) => u.id !== user.id));
-      setToastMessage({
-        msg: `User '${user.email}' permanently deleted.`,
-        type: "success",
-      });
+      setToastMessage({ msg: `User '${user.email}' permanently deleted.`, type: "success" });
     } catch (err: any) {
-      setToastMessage({
-        msg: err.response?.data?.detail || "Failed to delete user.",
-        type: "error",
-      });
+      setToastMessage({ msg: err.response?.data?.detail || "Failed to delete user.", type: "error" });
     } finally {
       setActionLoading(false);
       setDialog((prev) => ({ ...prev, isOpen: false }));
     }
   };
 
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch =
-      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (u.full_name && u.full_name.toLowerCase().includes(searchTerm.toLowerCase()));
-
-    if (!matchesSearch) return false;
-
-    if (filterType === "active") return u.is_active;
-    if (filterType === "banned") return !u.is_active;
-    if (filterType === "verified") return u.is_verified;
-    if (filterType === "google") return !!u.google_id;
-    if (filterType === "premium") return u.is_premium;
-
-    return true;
-  });
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
     <div className="space-y-8 w-full">
@@ -225,18 +218,18 @@ export default function UserManagementPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-mono text-cyan-400 font-bold uppercase tracking-wider mb-1">
             <Terminal className="w-4 h-4 text-cyan-500" />
-            <span>Identity & Access Management (IAM)</span>
+            <span>Identity &amp; Access Management (IAM)</span>
           </div>
           <h1 className="text-3xl font-black text-white tracking-tight flex items-center gap-3">
             <Users className="w-8 h-8 text-cyan-400" />
-            User Management & Privileges Vault
+            User Management &amp; Privileges Vault
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
             Monitor registered user accounts, Superuser Admin elevation, Google OAuth accounts, VIP memberships, token consumption, and ban enforcement.
           </p>
         </div>
         <button
-          onClick={fetchUsers}
+          onClick={() => fetchUsers(page, searchTerm, filterType)}
           disabled={loading}
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-cyan-500/50 text-zinc-200 text-xs font-mono font-bold transition-all shadow-md self-start"
         >
@@ -253,59 +246,44 @@ export default function UserManagementPage() {
             type="text"
             placeholder="Search email or identity..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs focus:border-cyan-500 outline-none"
           />
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto">
-          <button
-            onClick={() => setFilterType("all")}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-              filterType === "all"
-                ? "bg-cyan-600 text-white shadow-md shadow-cyan-600/20 border border-cyan-400/30"
-                : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-white"
-            }`}
-          >
-            All ({users.length})
-          </button>
-          <button
-            onClick={() => setFilterType("premium")}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-              filterType === "premium"
-                ? "bg-amber-600 text-white shadow-md shadow-amber-600/20 border border-amber-400/30"
-                : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-amber-400"
-            }`}
-          >
-            VIP Premium ({users.filter((u) => u.is_premium).length})
-          </button>
-          <button
-            onClick={() => setFilterType("active")}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-              filterType === "active"
-                ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/20 border border-emerald-400/30"
-                : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-emerald-400"
-            }`}
-          >
-            Active ({users.filter((u) => u.is_active).length})
-          </button>
-          <button
-            onClick={() => setFilterType("banned")}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-              filterType === "banned"
-                ? "bg-rose-600 text-white shadow-md shadow-rose-600/20 border border-rose-400/30"
-                : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-rose-400"
-            }`}
-          >
-            Banned ({users.filter((u) => !u.is_active).length})
-          </button>
+          {(["all", "premium", "active", "banned", "verified", "google"] as FilterType[]).map((f) => {
+            const labels: Record<FilterType, string> = {
+              all: "All", premium: "VIP", active: "Active",
+              banned: "Banned", verified: "Verified", google: "Google",
+            };
+            const active = filterType === f;
+            const colors: Record<FilterType, string> = {
+              all: "cyan", premium: "amber", active: "emerald",
+              banned: "rose", verified: "violet", google: "blue",
+            };
+            const c = colors[f];
+            return (
+              <button
+                key={f}
+                onClick={() => handleFilterChange(f)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                  active
+                    ? `bg-${c}-600 text-white shadow-md border border-${c}-400/30`
+                    : `bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-white`
+                }`}
+              >
+                {labels[f]}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Users Table */}
       {loading ? (
         <div className="text-zinc-500 py-12 text-center font-mono text-xs">Loading user records...</div>
-      ) : filteredUsers.length === 0 ? (
+      ) : users.length === 0 ? (
         <div className="p-12 rounded-2xl bg-[#0E0E12]/90 border border-zinc-800 text-center text-zinc-400 shadow-xl font-mono">
           <Users className="w-12 h-12 text-zinc-500 mx-auto mb-3" />
           <p className="font-bold text-white">No User Records Match Criteria</p>
@@ -327,9 +305,8 @@ export default function UserManagementPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/80">
-                {filteredUsers.map((u) => (
+                {users.map((u) => (
                   <tr key={u.id} className="hover:bg-zinc-900/60 transition-colors">
-                    {/* User Profile */}
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-cyan-600 to-indigo-600 text-white font-bold flex items-center justify-center text-xs shadow-md border border-cyan-400/30">
@@ -341,8 +318,6 @@ export default function UserManagementPage() {
                         </div>
                       </div>
                     </td>
-
-                    {/* Tier / VIP */}
                     <td className="px-4 py-3">
                       {u.is_premium ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/40">
@@ -354,8 +329,6 @@ export default function UserManagementPage() {
                         </span>
                       )}
                     </td>
-
-                    {/* Account Role */}
                     <td className="px-4 py-3">
                       {u.is_superuser ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold bg-cyan-500/20 text-cyan-400 border border-cyan-500/40">
@@ -367,8 +340,6 @@ export default function UserManagementPage() {
                         </span>
                       )}
                     </td>
-
-                    {/* Account Status */}
                     <td className="px-4 py-3">
                       {u.is_active ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
@@ -380,8 +351,6 @@ export default function UserManagementPage() {
                         </span>
                       )}
                     </td>
-
-                    {/* Auth Provider */}
                     <td className="px-4 py-3">
                       {u.google_id ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-blue-500/20 text-blue-400 border border-blue-500/30">
@@ -393,8 +362,6 @@ export default function UserManagementPage() {
                         </span>
                       )}
                     </td>
-
-                    {/* AI Token Usage */}
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-400">
                         <Cpu className="w-3.5 h-3.5 text-cyan-400" />
@@ -402,8 +369,6 @@ export default function UserManagementPage() {
                       </div>
                       <span className="text-[10px] text-zinc-500 block">{u.total_conversations} chats</span>
                     </td>
-
-                    {/* Actions */}
                     <td className="px-4 py-3 text-right space-x-2">
                       <button
                         onClick={() => openSuperuserDialog(u)}
@@ -459,10 +424,37 @@ export default function UserManagementPage() {
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between mt-4 pt-4 border-t border-zinc-800 font-mono text-xs text-zinc-400">
+              <span>
+                Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total} users
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  disabled={page === 0 || loading}
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-cyan-500/50 disabled:opacity-40 transition-all"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="px-3 py-1 rounded-lg bg-zinc-900 border border-zinc-800">
+                  Page {page + 1} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                  disabled={page >= totalPages - 1 || loading}
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-cyan-500/50 disabled:opacity-40 transition-all"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Confirm Dialog */}
       <ConfirmDialog
         isOpen={dialog.isOpen}
         title={dialog.title}
@@ -474,7 +466,6 @@ export default function UserManagementPage() {
         onClose={() => setDialog((prev) => ({ ...prev, isOpen: false }))}
       />
 
-      {/* Toast Notification */}
       <Toast
         message={toastMessage?.msg || null}
         type={toastMessage?.type || "success"}

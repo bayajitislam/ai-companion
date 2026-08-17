@@ -5,7 +5,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user, get_db
+from app.api.deps import get_current_active_user, get_db, get_system_config
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.core.security import (
@@ -13,6 +13,7 @@ from app.core.security import (
     create_refresh_token,
     generate_otp_code,
     get_password_hash,
+    hash_otp,
     verify_google_id_token,
     verify_password,
     verify_refresh_token,
@@ -42,15 +43,6 @@ def ensure_utc(dt: datetime) -> datetime:
     return dt
 
 
-async def get_system_config(db: AsyncSession) -> AppConfig:
-    result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
-    config = result.scalar_one_or_none()
-    if not config:
-        config = AppConfig(id=1)
-        db.add(config)
-        await db.commit()
-        await db.refresh(config)
-    return config
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -309,7 +301,7 @@ async def request_email_otp(
 
     otp_code = generate_otp_code()
     now_utc = datetime.now(timezone.utc)
-    user.otp_code = otp_code
+    user.otp_code = hash_otp(otp_code)  # Store hash, send raw code to user
     user.otp_expires_at = now_utc + timedelta(minutes=10)
     await db.commit()
 
@@ -348,7 +340,7 @@ async def verify_email_otp(
     now_utc = datetime.now(timezone.utc)
     otp_exp = ensure_utc(user.otp_expires_at)
 
-    if user.otp_code != body.otp_code.strip() or (otp_exp and now_utc > otp_exp):
+    if user.otp_code != hash_otp(body.otp_code.strip()) or (otp_exp and now_utc > otp_exp):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired OTP code.",
@@ -392,7 +384,7 @@ async def reset_password(
     now_utc = datetime.now(timezone.utc)
     otp_exp = ensure_utc(user.otp_expires_at)
 
-    if user.otp_code != body.otp_code.strip() or (otp_exp and now_utc > otp_exp):
+    if user.otp_code != hash_otp(body.otp_code.strip()) or (otp_exp and now_utc > otp_exp):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired OTP code.",

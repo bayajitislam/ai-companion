@@ -602,6 +602,79 @@ export default function ConfigPage() {
           </div>
         </div>
 
+        {/* 6. CLOUD CDN (CLOUDINARY) VAULT */}
+        <div className="p-6 rounded-2xl border border-zinc-800 bg-[#0E0E12]/90 space-y-6 shadow-xl">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                <Cloud className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-white flex items-center gap-2 font-mono">
+                  Cloud CDN Image & GIF Storage (Cloudinary)
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Configure Cloudinary keys for instant high-speed CDN avatar & media hosting. Fallback to local server storage if empty.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                savePartialConfig(
+                  {
+                    cloudinary_cloud_name: cloudName,
+                    cloudinary_api_key: cdnApiKey,
+                    cloudinary_api_secret: cdnApiSecret,
+                  },
+                  "Cloud CDN Storage"
+                )
+              }
+              disabled={savingSection === "Cloud CDN Storage"}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold font-mono transition-all shadow-lg shadow-cyan-600/20 border border-cyan-400/30 self-end md:self-auto"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingSection === "Cloud CDN Storage" ? "Committing..." : "Commit Cloud CDN Keys"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div>
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-1.5 font-mono">Cloud Name</label>
+              <input
+                type="text"
+                placeholder="e.g. dxy12345"
+                value={cloudName}
+                onChange={(e) => setCloudName(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-cyan-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-1.5 font-mono">API Key</label>
+              <input
+                type="text"
+                placeholder="e.g. 123456789012345"
+                value={cdnApiKey}
+                onChange={(e) => setCdnApiKey(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-cyan-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-1.5 font-mono">API Secret</label>
+              <input
+                type="password"
+                placeholder="••••••••••••"
+                value={cdnApiSecret}
+                onChange={(e) => setCdnApiSecret(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-cyan-500 outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
         {/* 6. DYNAMIC FREE VS VIP MODEL ROUTING */}
         <div className="p-6 rounded-2xl border border-zinc-800 bg-[#0E0E12]/90 space-y-6 shadow-xl">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">

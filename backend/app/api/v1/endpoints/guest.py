@@ -4,11 +4,12 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_optional_current_user
+from app.core.rate_limit import limiter
 from app.db.session import get_db
 from app.models.character import Character
 from app.models.config import AppConfig
@@ -30,7 +31,9 @@ def hash_guest_token(token: str) -> str:
 
 
 @router.post("/session", response_model=GuestSessionResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("20/minute")
 async def create_guest_session(
+    request: Request,
     body: Optional[GuestSessionCreate] = None,
     db: AsyncSession = Depends(get_db),
 ):
@@ -100,7 +103,9 @@ async def create_guest_session(
 
 
 @router.post("/chat", response_model=GuestChatResponse)
+@limiter.limit("10/minute")
 async def guest_chat(
+    request: Request,
     req: GuestChatRequest,
     db: AsyncSession = Depends(get_db),
 ):
