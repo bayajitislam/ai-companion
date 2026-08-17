@@ -27,17 +27,20 @@ def mask_secret(val: Optional[str]) -> Optional[str]:
 
 def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
     from app.core.config import settings
+    from dotenv import dotenv_values
 
-    effective_gemini = config.gemini_api_key or settings.GEMINI_API_KEY
-    effective_openai = config.openai_api_key or getattr(settings, "OPENAI_API_KEY", "")
-    effective_deepseek = config.deepseek_api_key or getattr(settings, "DEEPSEEK_API_KEY", "")
-    effective_openrouter = config.openrouter_api_key or getattr(settings, "OPENROUTER_API_KEY", "")
+    env_vals = dotenv_values(".env")
 
-    effective_smtp_pass = config.smtp_password or settings.SMTP_PASSWORD
-    effective_google = config.google_client_id or settings.GOOGLE_CLIENT_ID
-    effective_cloud_name = config.cloudinary_cloud_name or getattr(settings, "CLOUDINARY_CLOUD_NAME", "")
-    effective_cdn_key = config.cloudinary_api_key or getattr(settings, "CLOUDINARY_API_KEY", "")
-    effective_cdn_secret = config.cloudinary_api_secret or getattr(settings, "CLOUDINARY_API_SECRET", "")
+    effective_gemini = env_vals.get("GEMINI_API_KEY") or settings.GEMINI_API_KEY
+    effective_openai = env_vals.get("OPENAI_API_KEY") or settings.OPENAI_API_KEY
+    effective_deepseek = env_vals.get("DEEPSEEK_API_KEY") or settings.DEEPSEEK_API_KEY
+    effective_openrouter = env_vals.get("OPENROUTER_API_KEY") or settings.OPENROUTER_API_KEY
+
+    effective_smtp_pass = env_vals.get("SMTP_PASSWORD") or settings.SMTP_PASSWORD
+    effective_google = env_vals.get("GOOGLE_CLIENT_ID") or settings.GOOGLE_CLIENT_ID
+    effective_cloud_name = env_vals.get("CLOUDINARY_CLOUD_NAME") or settings.CLOUDINARY_CLOUD_NAME
+    effective_cdn_key = env_vals.get("CLOUDINARY_API_KEY") or settings.CLOUDINARY_API_KEY
+    effective_cdn_secret = env_vals.get("CLOUDINARY_API_SECRET") or settings.CLOUDINARY_API_SECRET
 
     return AppConfigResponse(
         id=config.id,
@@ -57,17 +60,19 @@ def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
         cloudinary_api_key=effective_cdn_key,
         cloudinary_api_secret=mask_secret(effective_cdn_secret),
         google_client_id=effective_google,
-        smtp_host=config.smtp_host or settings.SMTP_HOST,
-        smtp_port=config.smtp_port or settings.SMTP_PORT,
-        smtp_user=config.smtp_user or settings.SMTP_USER,
+        smtp_host=env_vals.get("SMTP_HOST") or settings.SMTP_HOST,
+        smtp_port=int(env_vals.get("SMTP_PORT") or settings.SMTP_PORT or 587),
+        smtp_user=env_vals.get("SMTP_USER") or settings.SMTP_USER,
         smtp_password=mask_secret(effective_smtp_pass),
-        smtp_from_email=config.smtp_from_email or settings.EMAILS_FROM_EMAIL,
+        smtp_from_email=env_vals.get("EMAILS_FROM_EMAIL") or settings.EMAILS_FROM_EMAIL,
         free_user_provider=config.free_user_provider,
         free_user_model=config.free_user_model,
         vip_user_provider=config.vip_user_provider,
         vip_user_model=config.vip_user_model,
         updated_at=config.updated_at,
     )
+
+
 
 
 # ── Request / Response Pydantic models ────────────────────────────────────────
@@ -108,6 +113,9 @@ class AdminCharacterResponse(BaseModel):
     avatar_url: str | None = None
     category: str = "General"
     is_public: bool
+    access_level: str = "GUEST_ALLOWED"
+    is_featured: bool = False
+    is_active: bool = True
     creator_id: uuid.UUID | None = None
     creator_email: str | None = None
     created_at: Any

@@ -33,3 +33,27 @@ class GuestFunnelMetrics(BaseModel):
     funnel_chat_started: int = 0
     funnel_gate_shown: int = 0
     funnel_converted: int = 0
+
+
+class TrendPoint(BaseModel):
+    date_label: str
+    total_users: int = 0
+    premium_users: int = 0
+    free_users: int = 0
+    guest_sessions: int = 0
+    conversions: int = 0
+    tokens_used: int = 0
+    ai_cost_usd: float = 0.0
+
+
+class AnalyticsTrendsResponse(BaseModel):
+    range: str
+    points: List[TrendPoint] = []
+
+
+class CharacterDistributionPoint(BaseModel):
+    character_id: str
+    character_name: str
+    message_count: int = 0
+    percentage: float = 0.0
+

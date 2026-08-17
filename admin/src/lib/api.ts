@@ -188,3 +188,28 @@ export interface AdminUser {
   total_conversations: number;
   created_at: string;
 }
+
+export interface TrendPoint {
+  date_label: string;
+  total_users: number;
+  premium_users: number;
+  free_users: number;
+  guest_sessions: number;
+  conversions: number;
+  tokens_used: number;
+  ai_cost_usd: number;
+}
+
+export interface AnalyticsTrendsResponse {
+  range: "1w" | "1m" | "1y" | "5y";
+  points: TrendPoint[];
+}
+
+export interface CharacterDistributionPoint {
+  character_id: string;
+  character_name: string;
+  message_count: number;
+  percentage: number;
+}
+
+

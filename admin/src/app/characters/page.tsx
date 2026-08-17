@@ -7,25 +7,29 @@ import Toast from "@/components/ui/Toast";
 import {
   Sparkles, Plus, Trash2, Globe, Lock, RefreshCw, Eye,
   Tag, Image as ImageIcon, Check, X, Star,
-  Bot, Pencil, Upload, ExternalLink
+  Bot, Pencil, Upload, ExternalLink, MessageSquare, AlertTriangle, ShieldCheck, Heart
 } from "lucide-react";
 
 const CATEGORIES = ["General", "Sci-Fi", "Philosophy", "Creative", "Anime", "Romance", "Life Coach"];
 
-function AvatarDisplay({ url, name, size = "md" }: { url?: string | null; name: string; size?: "sm" | "md" | "lg" }) {
-  const sizeClass = size === "sm" ? "w-10 h-10 text-xs" : size === "lg" ? "w-20 h-20 text-xl" : "w-14 h-14 text-sm";
+function AvatarDisplay({ url, name, size = "md" }: { url?: string | null; name: string; size?: "sm" | "md" | "lg" | "xl" }) {
+  const sizeClass =
+    size === "sm" ? "w-9 h-9 text-xs" :
+    size === "lg" ? "w-14 h-14 text-base" :
+    size === "xl" ? "w-20 h-20 text-xl" : "w-11 h-11 text-xs";
+
   if (url && url.trim()) {
     return (
       <img
         src={url}
         alt={name}
-        className={`${sizeClass} rounded-2xl object-cover border border-zinc-700 shadow-md`}
+        className={`${sizeClass} rounded-xl object-cover border border-zinc-700 shadow-sm`}
         onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
       />
     );
   }
   return (
-    <div className={`${sizeClass} rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center font-bold text-white border border-violet-500/30 shadow-md`}>
+    <div className={`${sizeClass} rounded-xl bg-gradient-to-br from-indigo-600 to-purple-600 flex items-center justify-center font-bold text-white border border-indigo-500/30 font-mono`}>
       {name ? name.substring(0, 2).toUpperCase() : "??"}
     </div>
   );
@@ -135,12 +139,10 @@ export default function CharactersPage() {
       };
 
       if (editingChar) {
-        // Edit existing character
         const res = await api.put(`/admin/characters/${editingChar.id}`, payload);
         setCharacters((prev) => prev.map((c) => (c.id === editingChar.id ? res.data : c)));
         setToast({ msg: `Character '${name}' updated successfully!`, type: "success" });
       } else {
-        // Create new character
         const res = await api.post("/characters", payload);
         setCharacters((prev) => [res.data, ...prev]);
         setToast({ msg: `Character '${res.data.name}' created!`, type: "success" });
@@ -169,7 +171,7 @@ export default function CharactersPage() {
     setDeletingId(char.id);
     try {
       await api.delete(`/admin/characters/${char.id}`);
-      setCharacters((prev) => prev.filter((c) => c.id !== char.id));
+      setCharacters((prev) => prev.filter((c) => (c.id !== char.id)));
       setToast({ msg: `"${char.name}" deleted.`, type: "success" });
     } catch {
       setToast({ msg: "Failed to delete character.", type: "error" });
@@ -189,6 +191,8 @@ export default function CharactersPage() {
     }
   };
 
+  const activeFeaturedWaifu = characters.find((c) => c.is_featured);
+
   const filteredCharacters = characters.filter((c) => {
     if (filterType === "public" && !c.is_public) return false;
     if (filterType === "private" && c.is_public) return false;
@@ -197,31 +201,31 @@ export default function CharactersPage() {
   });
 
   return (
-    <div className="space-y-8 w-full">
+    <div className="space-y-6 w-full font-sans max-w-7xl mx-auto">
 
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800/80 pb-5">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Sparkles className="w-6 h-6 text-violet-400" />
-            Characters Vault
+          <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-indigo-400" />
+            <span>Waifu Character Directory</span>
           </h1>
-          <p className="text-sm text-zinc-400 mt-0.5">
-            Create, edit, and configure AI companion characters and their CDN avatar links.
+          <p className="text-xs text-zinc-400 mt-1">
+            Create, edit, and configure system waifus and select the **Active Featured Guest Waifu**.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={fetchCharacters}
             disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-white text-sm font-medium transition-all"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-zinc-200 text-xs font-medium transition-all"
           >
-            <RefreshCw className={`w-4 h-4 text-zinc-400 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
           <button
             onClick={() => { resetForm(); setShowModal(true); }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold shadow-lg shadow-violet-600/20 transition-all"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition-all"
           >
             <Plus className="w-4 h-4" />
             New Character
@@ -229,9 +233,69 @@ export default function CharactersPage() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-1.5">
+      {/* Active Featured Guest Waifu Hero Card */}
+      {activeFeaturedWaifu ? (
+        <div className="p-5 rounded-xl bg-[#121215] border border-indigo-500/30 space-y-4 shadow-sm">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="flex items-start gap-4">
+              <div className="relative shrink-0">
+                <AvatarDisplay url={activeFeaturedWaifu.avatar_url} name={activeFeaturedWaifu.name} size="xl" />
+                <span className="absolute -top-1.5 -right-1.5 p-1 rounded-full bg-indigo-600 text-white border border-indigo-400">
+                  <Star className="w-3.5 h-3.5 fill-white" />
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase tracking-wider">
+                    Featured Guest Waifu
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase">
+                    Guest Trial Active
+                  </span>
+                </div>
+                <h2 className="text-xl font-bold text-white tracking-tight">{activeFeaturedWaifu.name}</h2>
+                <p className="text-xs text-indigo-300 font-medium">{activeFeaturedWaifu.title}</p>
+                {activeFeaturedWaifu.greeting && (
+                  <p className="text-xs text-zinc-300 italic pt-1">
+                    &ldquo;{activeFeaturedWaifu.greeting}&rdquo;
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => populateFormForEdit(activeFeaturedWaifu)}
+                className="px-3 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-medium flex items-center gap-1.5 border border-zinc-800 transition-all"
+              >
+                <Pencil className="w-3.5 h-3.5 text-indigo-400" />
+                Edit Character
+              </button>
+              <a
+                href="/chat"
+                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                Test Sandbox
+              </a>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 flex items-center gap-3 text-xs">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <div className="flex-1">
+            <p className="font-semibold">No Featured Guest Waifu Selected</p>
+            <p className="text-zinc-400 text-xs mt-0.5">
+              Guest users cannot start a free trial chat until a character is selected. Click <strong className="text-amber-300">Set Featured</strong> on any character below to activate guest trial mode.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Filters Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-lg p-1">
           {(["all", "public", "private"] as const).map((f) => {
             const labels = { all: `All (${characters.length})`, public: `Public (${characters.filter(c => c.is_public).length})`, private: `Private (${characters.filter(c => !c.is_public).length})` };
             const active = filterType === f;
@@ -239,21 +303,22 @@ export default function CharactersPage() {
               <button
                 key={f}
                 onClick={() => setFilterType(f)}
-                className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${active ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-400 hover:text-white"}`}
+                className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${active ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:text-white"}`}
               >
                 {labels[f]}
               </button>
             );
           })}
         </div>
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+
+        <div className="flex items-center gap-1.5 overflow-x-auto py-1">
           {["All", ...CATEGORIES].map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
                 selectedCategory === cat
-                  ? "bg-violet-600 text-white"
+                  ? "bg-indigo-600 text-white shadow-sm"
                   : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-white"
               }`}
             >
@@ -265,111 +330,103 @@ export default function CharactersPage() {
 
       {/* Character Grid */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {[1,2,3].map(i => (
-            <div key={i} className="h-64 rounded-2xl bg-zinc-900 border border-zinc-800 animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-48 rounded-xl bg-zinc-900 border border-zinc-800 animate-pulse" />
           ))}
         </div>
       ) : filteredCharacters.length === 0 ? (
-        <div className="py-20 text-center">
-          <Bot className="w-12 h-12 text-zinc-700 mx-auto mb-3" />
-          <p className="text-white font-semibold">No characters found</p>
-          <p className="text-sm text-zinc-500 mt-1">Try a different filter or create a new character.</p>
+        <div className="py-16 text-center bg-[#121215] rounded-xl border border-[#27272a]">
+          <Bot className="w-10 h-10 text-zinc-600 mx-auto mb-2" />
+          <p className="text-white font-semibold text-sm">No characters found</p>
+          <p className="text-xs text-zinc-500 mt-1">Create a character to get started.</p>
           <button
             onClick={() => { resetForm(); setShowModal(true); }}
-            className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition-all"
+            className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all"
           >
-            <Plus className="w-4 h-4" /> Create your first character
+            <Plus className="w-4 h-4" /> Create Character
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredCharacters.map((c) => (
             <div
               key={c.id}
-              className={`p-5 rounded-2xl bg-zinc-900/80 border flex flex-col gap-4 transition-all ${
-                c.is_featured ? "border-violet-500/50 shadow-lg shadow-violet-500/10" : "border-zinc-800 hover:border-zinc-700"
+              className={`p-4 rounded-xl bg-[#121215] border flex flex-col justify-between gap-3 transition-all ${
+                c.is_featured ? "border-indigo-500/40 shadow-sm" : "border-[#27272a] hover:border-zinc-700"
               }`}
             >
-              {/* Card Header */}
-              <div className="flex items-start gap-3">
-                <AvatarDisplay url={c.avatar_url} name={c.name} />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base font-bold text-white truncate">{c.name}</h3>
-                    {c.is_featured && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                        <Star className="w-3 h-3" /> Featured
+              <div className="space-y-2.5">
+                <div className="flex items-start gap-3">
+                  <AvatarDisplay url={c.avatar_url} name={c.name} size="lg" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-sm font-bold text-white truncate">{c.name}</h3>
+                      {c.is_featured && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                          Featured
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-indigo-300 font-medium truncate">{c.title || "AI Companion"}</p>
+                    
+                    <div className="flex items-center gap-1 mt-1.5">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-zinc-900 text-zinc-400 border border-zinc-800">
+                        <Tag className="w-2.5 h-2.5 text-zinc-400" /> {c.category || "General"}
                       </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-violet-400 font-medium truncate">{c.title}</p>
-                  <div className="flex items-center gap-1.5 mt-1.5">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
-                      <Tag className="w-2.5 h-2.5" /> {c.category || "General"}
-                    </span>
-                    {c.is_public
-                      ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"><Globe className="w-2.5 h-2.5" /> Public</span>
-                      : <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20"><Lock className="w-2.5 h-2.5" /> Private</span>
-                    }
+                    </div>
                   </div>
                 </div>
+
+                {c.description && (
+                  <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">{c.description}</p>
+                )}
+
+                {c.greeting && (
+                  <p className="text-xs text-zinc-300 italic line-clamp-2 bg-zinc-900/60 p-2 rounded-lg border border-zinc-800">
+                    &ldquo;{c.greeting}&rdquo;
+                  </p>
+                )}
+
+                <button
+                  onClick={() => setInspectChar(c)}
+                  className="w-full text-left p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700 transition-all group"
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-semibold text-zinc-500 uppercase">System Prompt</span>
+                    <Eye className="w-3 h-3 text-zinc-500 group-hover:text-indigo-400 transition-colors" />
+                  </div>
+                  <p className="text-xs text-zinc-400 line-clamp-2 font-mono">{c.system_prompt}</p>
+                </button>
               </div>
 
-              {/* Description */}
-              {c.description && (
-                <p className="text-xs text-zinc-400 leading-relaxed line-clamp-2">{c.description}</p>
-              )}
-
-              {/* System prompt preview */}
-              <button
-                onClick={() => setInspectChar(c)}
-                className="text-left p-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-zinc-700 transition-all group"
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider">System prompt</span>
-                  <Eye className="w-3 h-3 text-zinc-600 group-hover:text-violet-400 transition-colors" />
-                </div>
-                <p className="text-xs text-zinc-400 line-clamp-2">{c.system_prompt}</p>
-              </button>
-
-              {/* Avatar URL info */}
-              {c.avatar_url ? (
-                <div className="flex items-center gap-2 text-xs text-zinc-500">
-                  <ImageIcon className="w-3 h-3 text-emerald-400 shrink-0" />
-                  <span className="truncate text-emerald-400/80">{c.avatar_url}</span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 text-xs text-zinc-600">
-                  <ImageIcon className="w-3 h-3 shrink-0" />
-                  <span>No avatar — edit to add image/GIF CDN URL</span>
-                </div>
-              )}
-
-              {/* Actions */}
-              <div className="flex items-center justify-between pt-1 border-t border-zinc-800">
-                <span className="text-[10px] text-zinc-600">{c.creator_email || "System"}</span>
+              <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80">
+                <span className="text-[10px] text-zinc-500">{c.creator_email || "System"}</span>
                 <div className="flex items-center gap-1.5">
-                  {!c.is_featured && (
+                  {!c.is_featured ? (
                     <button
                       onClick={() => handleSetFeatured(c)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-violet-500/20 text-zinc-400 hover:text-violet-300 border border-zinc-700 hover:border-violet-500/30 transition-all"
+                      className="px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-400 border border-zinc-800 hover:border-indigo-500/20 transition-all"
                     >
-                      <Star className="w-3 h-3" /> Feature
+                      Set Featured
                     </button>
+                  ) : (
+                    <span className="px-2 py-1 rounded-lg text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                      Active
+                    </span>
                   )}
                   <button
                     onClick={() => populateFormForEdit(c)}
-                    className="p-1.5 rounded-lg bg-zinc-800 hover:bg-violet-600/20 text-zinc-400 hover:text-violet-300 border border-zinc-700 transition-all"
-                    title="Edit Character"
+                    className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 transition-all"
+                    title="Edit"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => openDeleteDialog(c)}
                     disabled={deletingId === c.id}
-                    className="p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/20 text-zinc-500 hover:text-rose-400 border border-zinc-800 transition-all disabled:opacity-40"
-                    title="Delete Character"
+                    className="p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/10 text-zinc-500 hover:text-rose-400 border border-zinc-800 transition-all disabled:opacity-40"
+                    title="Delete"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -380,40 +437,30 @@ export default function CharactersPage() {
         </div>
       )}
 
-      {/* Inspect Prompt Modal */}
+      {/* System Prompt Inspector Modal */}
       {inspectChar && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-md">
-          <div className="w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between p-5 border-b border-zinc-800">
-              <div className="flex items-center gap-3">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#121215] border border-[#27272a] rounded-xl max-w-2xl w-full p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-2">
                 <AvatarDisplay url={inspectChar.avatar_url} name={inspectChar.name} size="sm" />
                 <div>
-                  <h3 className="font-semibold text-white text-sm">{inspectChar.name}</h3>
-                  <p className="text-xs text-zinc-500">System Prompt</p>
+                  <h3 className="text-sm font-bold text-white">{inspectChar.name}</h3>
+                  <p className="text-xs text-zinc-400">{inspectChar.title}</p>
                 </div>
               </div>
-              <button onClick={() => setInspectChar(null)} className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all">
+              <button onClick={() => setInspectChar(null)} className="p-1 text-zinc-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-4">
-              <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-zinc-200 leading-relaxed max-h-64 overflow-y-auto font-mono whitespace-pre-wrap">
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-zinc-400">Full System Prompt</span>
+              <pre className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 whitespace-pre-wrap font-mono max-h-96 overflow-y-auto leading-relaxed">
                 {inspectChar.system_prompt}
-              </div>
-              {inspectChar.greeting && (
-                <div>
-                  <p className="text-xs font-semibold text-zinc-500 mb-2">Greeting message</p>
-                  <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-zinc-300 italic">
-                    "{inspectChar.greeting}"
-                  </div>
-                </div>
-              )}
+              </pre>
             </div>
-            <div className="flex justify-end p-5 pt-0">
-              <button
-                onClick={() => setInspectChar(null)}
-                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-xl text-sm font-medium transition-all"
-              >
+            <div className="flex justify-end">
+              <button onClick={() => setInspectChar(null)} className="px-4 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-white text-xs font-medium">
                 Close
               </button>
             </div>
@@ -421,209 +468,145 @@ export default function CharactersPage() {
         </div>
       )}
 
-      {/* Create / Edit Character Modal */}
+      {/* Create / Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-md">
-          <div className="w-full max-w-2xl bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-
-            {/* Modal Header */}
-            <div className="flex items-center justify-between p-6 border-b border-zinc-800">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-violet-500/10 border border-violet-500/20">
-                  {editingChar ? <Pencil className="w-4 h-4 text-violet-400" /> : <Sparkles className="w-4 h-4 text-violet-400" />}
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-white">
-                    {editingChar ? `Edit "${editingChar.name}"` : "New Character"}
-                  </h2>
-                  <p className="text-xs text-zinc-500">
-                    {editingChar ? "Update character persona, prompts, and avatar URL" : "All fields except Name and System Prompt are optional"}
-                  </p>
-                </div>
-              </div>
-              <button onClick={() => { setShowModal(false); resetForm(); }} className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#121215] border border-[#27272a] rounded-xl max-w-2xl w-full p-5 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <h3 className="text-sm font-bold text-white">
+                {editingChar ? `Edit ${editingChar.name}` : "Create New Waifu Character"}
+              </h3>
+              <button onClick={() => setShowModal(false)} className="p-1 text-zinc-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="overflow-y-auto flex-1">
-              <form id="character-form" onSubmit={handleSubmitCharacter} className="p-6 space-y-5">
-
-                {/* Name + Title */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-400 mb-1.5">
-                      Name <span className="text-rose-400">*</span>
-                    </label>
-                    <input
-                      type="text" required placeholder="e.g. Nova"
-                      value={name} onChange={(e) => setName(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500/20 transition-all placeholder:text-zinc-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-400 mb-1.5">Title / Persona</label>
-                    <input
-                      type="text" placeholder="e.g. Cosmic Philosopher"
-                      value={title} onChange={(e) => setTitle(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500/20 transition-all placeholder:text-zinc-600"
-                    />
-                  </div>
-                </div>
-
-                {/* Avatar Section: CDN URL or File Upload */}
-                <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
-                      <ImageIcon className="w-4 h-4 text-violet-400" />
-                      Avatar Image / GIF (CDN)
-                    </label>
-                    
-                    {/* File Upload Trigger */}
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 text-violet-300 border border-violet-500/30 text-xs font-medium transition-all">
-                      <Upload className="w-3.5 h-3.5" />
-                      {uploadingImage ? "Uploading..." : "Direct Upload File"}
-                      <input type="file" accept="image/*" className="hidden" onChange={handleFileUpload} disabled={uploadingImage} />
-                    </label>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <input
-                      type="url"
-                      placeholder="https://res.cloudinary.com/.../avatar.gif or custom CDN URL"
-                      value={avatarUrlInput}
-                      onChange={(e) => setAvatarUrlInput(e.target.value)}
-                      className="flex-1 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500/20 transition-all placeholder:text-zinc-600"
-                    />
-                    <button
-                      type="button"
-                      onClick={applyAvatarUrl}
-                      disabled={!avatarUrlInput.trim()}
-                      className="px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-violet-500/20 text-zinc-300 hover:text-violet-300 border border-zinc-700 hover:border-violet-500/30 text-sm font-medium transition-all disabled:opacity-40"
-                    >
-                      Preview
-                    </button>
-                  </div>
-
-                  {/* Live Avatar Preview */}
-                  <div className="flex items-center gap-3 pt-1">
-                    <AvatarDisplay url={avatarUrl} name={name || "?"} size="lg" />
-                    <div className="text-xs text-zinc-500 space-y-1">
-                      {avatarUrl ? (
-                        <>
-                          <p className="text-emerald-400 flex items-center gap-1 font-medium">
-                            <Check className="w-3 h-3" /> Avatar set
-                          </p>
-                          <p className="text-zinc-500 truncate max-w-[280px]">{avatarUrl}</p>
-                          <button
-                            type="button"
-                            onClick={() => { setAvatarUrl(""); setAvatarUrlInput(""); }}
-                            className="text-rose-400 hover:text-rose-300 transition-all"
-                          >
-                            Remove avatar
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <p className="text-zinc-400">No avatar assigned</p>
-                          <p className="text-zinc-500">Paste CDN URL above or upload directly to Cloudinary/Storage</p>
-                          <p className="text-zinc-600">Supports PNG, JPG, WebP, GIF</p>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Category + Description */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-400 mb-1.5">Category</label>
-                    <select
-                      value={category} onChange={(e) => setCategory(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-sm focus:border-violet-500 focus:outline-none transition-all"
-                    >
-                      {CATEGORIES.map((c) => <option key={c} value={c} className="bg-zinc-900">{c}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-400 mb-1.5">Short Description</label>
-                    <input
-                      type="text" placeholder="e.g. An upbeat astronomy companion."
-                      value={description} onChange={(e) => setDescription(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500/20 transition-all placeholder:text-zinc-600"
-                    />
-                  </div>
-                </div>
-
-                {/* System Prompt */}
+            <form onSubmit={handleSubmitCharacter} className="space-y-4 text-xs font-sans">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-400 mb-1.5">
-                    System Prompt <span className="text-rose-400">*</span>
-                  </label>
-                  <textarea
-                    required rows={4}
-                    placeholder="You are Nova, an enthusiastic astronomy companion. You speak with warmth and cosmic wonder. Always respond in a conversational tone."
-                    value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500/20 transition-all placeholder:text-zinc-600 resize-none font-mono leading-relaxed"
-                  />
-                  <p className="text-[11px] text-zinc-600 mt-1">This is the AI's core instructions and behavior prompt.</p>
-                </div>
-
-                {/* Greeting */}
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-400 mb-1.5">
-                    Opening Greeting <span className="text-zinc-600 font-normal">(optional)</span>
-                  </label>
+                  <label className="block text-zinc-400 font-medium mb-1">Character Name</label>
                   <input
                     type="text"
-                    placeholder="e.g. Hey there! What shall we explore today? ✨"
-                    value={greeting} onChange={(e) => setGreeting(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500/20 transition-all placeholder:text-zinc-600"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                    placeholder="e.g. Lashara"
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
                   />
                 </div>
+                <div>
+                  <label className="block text-zinc-400 font-medium mb-1">Category</label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
-              </form>
-            </div>
+              <div>
+                <label className="block text-zinc-400 font-medium mb-1">Title / Tagline</label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  required
+                  placeholder="e.g. Your Playful Anime Girlfriend 💕"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
 
-            {/* Modal Footer */}
-            <div className="flex items-center justify-between p-6 border-t border-zinc-800 bg-zinc-950/50">
-              <p className="text-xs text-zinc-600">
-                <span className="text-rose-400">*</span> Required fields
-              </p>
-              <div className="flex items-center gap-2">
+              <div>
+                <label className="block text-zinc-400 font-medium mb-1">Short Description</label>
+                <input
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Brief summary of character persona"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 font-medium mb-1">Greeting Message (First message sent to user)</label>
+                <textarea
+                  value={greeting}
+                  onChange={(e) => setGreeting(e.target.value)}
+                  rows={2}
+                  placeholder="e.g. Hey cutie~ I was waiting just for you!"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 font-medium mb-1">System Prompt (AI Instructions)</label>
+                <textarea
+                  value={systemPrompt}
+                  onChange={(e) => setSystemPrompt(e.target.value)}
+                  required
+                  rows={4}
+                  placeholder="Detailed instructions defining tone, behavior, flirting style, and personality..."
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white font-mono focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 font-medium mb-1">Avatar Image URL (CDN / Direct URL)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={avatarUrlInput}
+                    onChange={(e) => setAvatarUrlInput(e.target.value)}
+                    placeholder="https://..."
+                    className="flex-1 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={applyAvatarUrl}
+                    className="px-3 py-2 rounded-lg bg-zinc-800 text-white font-medium hover:bg-zinc-700"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
                 <button
                   type="button"
-                  onClick={() => { setShowModal(false); resetForm(); }}
-                  className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-medium transition-all"
+                  onClick={() => setShowModal(false)}
+                  className="px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  form="character-form"
                   disabled={submitting}
-                  className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold shadow-lg shadow-violet-600/20 transition-all disabled:opacity-60"
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm disabled:opacity-50"
                 >
-                  {submitting ? "Saving..." : editingChar ? "Save Changes" : "Create Character"}
+                  {submitting ? "Saving..." : editingChar ? "Update Character" : "Create Character"}
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       )}
 
+      {/* Confirm Dialog */}
       <ConfirmDialog
         isOpen={dialog.isOpen}
         title={dialog.title}
         description={dialog.description}
         confirmText={dialog.confirmText}
-        variant="danger"
-        loading={!!deletingId}
         onConfirm={dialog.onConfirm}
         onClose={() => setDialog((prev) => ({ ...prev, isOpen: false }))}
       />
-      <Toast message={toast?.msg || null} type={toast?.type || "success"} onClose={() => setToast(null)} />
+
+      {/* Toast Notification */}
+      {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     </div>
   );
 }

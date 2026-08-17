@@ -56,12 +56,21 @@ class Settings(BaseSettings):
     EMAILS_FROM_EMAIL: str = "contact@bayajitislam.com"
     EMAILS_FROM_NAME: str = "AI Companion Support"
 
-    # Gemini AI
+    # Gemini & AI Providers
     GEMINI_API_KEY: str = ""
+    OPENAI_API_KEY: str = ""
+    DEEPSEEK_API_KEY: str = ""
+    OPENROUTER_API_KEY: str = ""
+
+    # Cloudinary CDN
+    CLOUDINARY_CLOUD_NAME: str = ""
+    CLOUDINARY_API_KEY: str = ""
+    CLOUDINARY_API_SECRET: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", case_sensitive=True, extra="ignore"
     )
+
 
 
 settings = Settings()

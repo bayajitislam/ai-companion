@@ -1,9 +1,10 @@
 """Admin analytics routes — system metrics and guest funnel."""
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 
 from app.api.deps import get_current_admin_user, get_db
 from app.models.conversation import Conversation
@@ -159,3 +160,174 @@ async def get_guest_funnel_analytics(
         funnel_gate_shown=gate_shown_count,
         funnel_converted=total_conversions or converted_events_count,
     )
+
+
+@router.get("/analytics/trends")
+async def get_analytics_trends(
+    time_range: str = Query("1w", alias="range"),
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+
+    """Query live historical PostgreSQL time-series metrics filtered by time range (1w, 1m, 1y, 5y)."""
+    now = datetime.now(timezone.utc)
+    points = []
+
+    if time_range == "1w":
+        # 7 Days — Daily points
+        for i in range(6, -1, -1):
+            day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
+            day_end = day_start + timedelta(days=1)
+            date_label = day_start.strftime("%b %d")
+
+            total_users = (await db.execute(select(func.count(User.id)).where(User.created_at < day_end))).scalar() or 0
+            premium_users = (await db.execute(select(func.count(User.id)).where(User.created_at < day_end, User.is_premium == True))).scalar() or 0  # noqa: E712
+            free_users = max(0, total_users - premium_users)
+            guest_sessions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.created_at >= day_start, GuestSession.created_at < day_end))).scalar() or 0
+            conversions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.converted_at >= day_start, GuestSession.converted_at < day_end))).scalar() or 0
+            tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)).where(Message.created_at >= day_start, Message.created_at < day_end))).scalar() or 0
+            cost = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)).where(Message.created_at >= day_start, Message.created_at < day_end))).scalar() or 0.0
+
+            points.append({
+                "date_label": date_label,
+                "total_users": total_users,
+                "premium_users": premium_users,
+                "free_users": free_users,
+                "guest_sessions": guest_sessions,
+                "conversions": conversions,
+                "tokens_used": tokens,
+                "ai_cost_usd": round(cost, 6),
+            })
+
+    elif time_range == "1m":
+        # 30 Days — 6 5-day step points
+        for i in range(25, -1, -5):
+            day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
+            day_end = day_start + timedelta(days=5)
+            date_label = day_start.strftime("%b %d")
+
+            total_users = (await db.execute(select(func.count(User.id)).where(User.created_at < day_end))).scalar() or 0
+            premium_users = (await db.execute(select(func.count(User.id)).where(User.created_at < day_end, User.is_premium == True))).scalar() or 0  # noqa: E712
+            free_users = max(0, total_users - premium_users)
+            guest_sessions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.created_at >= day_start, GuestSession.created_at < day_end))).scalar() or 0
+            conversions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.converted_at >= day_start, GuestSession.converted_at < day_end))).scalar() or 0
+            tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)).where(Message.created_at >= day_start, Message.created_at < day_end))).scalar() or 0
+            cost = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)).where(Message.created_at >= day_start, Message.created_at < day_end))).scalar() or 0.0
+
+            points.append({
+                "date_label": date_label,
+                "total_users": total_users,
+                "premium_users": premium_users,
+                "free_users": free_users,
+                "guest_sessions": guest_sessions,
+                "conversions": conversions,
+                "tokens_used": tokens,
+                "ai_cost_usd": round(cost, 6),
+            })
+
+    elif time_range == "1y":
+        # 12 Months — Monthly points
+        for i in range(11, -1, -1):
+            target_month = (now.month - i - 1) % 12 + 1
+            target_year = now.year + (now.month - i - 1) // 12
+            month_start = datetime(target_year, target_month, 1, tzinfo=timezone.utc)
+            if target_month == 12:
+                month_end = datetime(target_year + 1, 1, 1, tzinfo=timezone.utc)
+            else:
+                month_end = datetime(target_year, target_month + 1, 1, tzinfo=timezone.utc)
+            date_label = month_start.strftime("%b %Y")
+
+            total_users = (await db.execute(select(func.count(User.id)).where(User.created_at < month_end))).scalar() or 0
+            premium_users = (await db.execute(select(func.count(User.id)).where(User.created_at < month_end, User.is_premium == True))).scalar() or 0  # noqa: E712
+            free_users = max(0, total_users - premium_users)
+            guest_sessions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.created_at >= month_start, GuestSession.created_at < month_end))).scalar() or 0
+            conversions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.converted_at >= month_start, GuestSession.converted_at < month_end))).scalar() or 0
+            tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)).where(Message.created_at >= month_start, Message.created_at < month_end))).scalar() or 0
+            cost = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)).where(Message.created_at >= month_start, Message.created_at < month_end))).scalar() or 0.0
+
+            points.append({
+                "date_label": date_label,
+                "total_users": total_users,
+                "premium_users": premium_users,
+                "free_users": free_users,
+                "guest_sessions": guest_sessions,
+                "conversions": conversions,
+                "tokens_used": tokens,
+                "ai_cost_usd": round(cost, 6),
+            })
+
+    elif time_range == "5y":
+        # 5 Years — Yearly points
+        for i in range(4, -1, -1):
+            year_val = now.year - i
+            year_start = datetime(year_val, 1, 1, tzinfo=timezone.utc)
+            year_end = datetime(year_val + 1, 1, 1, tzinfo=timezone.utc)
+            date_label = str(year_val)
+
+            total_users = (await db.execute(select(func.count(User.id)).where(User.created_at < year_end))).scalar() or 0
+            premium_users = (await db.execute(select(func.count(User.id)).where(User.created_at < year_end, User.is_premium == True))).scalar() or 0  # noqa: E712
+            free_users = max(0, total_users - premium_users)
+            guest_sessions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.created_at >= year_start, GuestSession.created_at < year_end))).scalar() or 0
+            conversions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.converted_at >= year_start, GuestSession.converted_at < year_end))).scalar() or 0
+            tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)).where(Message.created_at >= year_start, Message.created_at < year_end))).scalar() or 0
+            cost = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)).where(Message.created_at >= year_start, Message.created_at < year_end))).scalar() or 0.0
+
+            points.append({
+                "date_label": date_label,
+                "total_users": total_users,
+                "premium_users": premium_users,
+                "free_users": free_users,
+                "guest_sessions": guest_sessions,
+                "conversions": conversions,
+                "tokens_used": tokens,
+                "ai_cost_usd": round(cost, 6),
+            })
+
+    return {"range": time_range, "points": points}
+
+
+@router.get("/analytics/character-distribution")
+async def get_character_distribution(
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Calculate live PostgreSQL message & conversation distribution per active character."""
+    from app.models.character import Character
+    chars = (await db.execute(select(Character).where(Character.is_active == True))).scalars().all()  # noqa: E712
+
+    if not chars:
+        return []
+
+    # Calculate total messages per character from conversations
+    stats = []
+    total_all_msgs = 0
+
+    for c in chars:
+        conv_ids_stmt = select(Conversation.id).where(Conversation.character_id == c.id)
+        msg_count = (await db.execute(select(func.count(Message.id)).where(Message.conversation_id.in_(conv_ids_stmt)))).scalar() or 0
+        guest_count = (await db.execute(select(func.coalesce(func.sum(GuestSession.ai_replies_used), 0)).where(GuestSession.first_character_id == c.id))).scalar() or 0
+        tot = msg_count + guest_count
+        stats.append({
+            "character_id": str(c.id),
+            "character_name": c.name,
+            "message_count": tot,
+            "is_featured": c.is_featured,
+        })
+        total_all_msgs += tot
+
+    # Calculate percentages
+    result = []
+    for item in stats:
+        if total_all_msgs > 0:
+            pct = round((item["message_count"] / total_all_msgs) * 100, 1)
+        else:
+            pct = 100.0 if item["is_featured"] else round(100.0 / len(stats), 1)
+        result.append({
+            "character_id": item["character_id"],
+            "character_name": item["character_name"],
+            "message_count": item["message_count"],
+            "percentage": pct,
+        })
+
+    return result
+

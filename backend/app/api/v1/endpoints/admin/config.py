@@ -14,6 +14,8 @@ from .shared import SECRET_FIELDS, SECRET_MASK, build_masked_config_response
 router = APIRouter()
 
 
+from app.core.env_helper import ENV_KEY_MAP, update_env_variable
+
 @router.get("/config", response_model=AppConfigResponse)
 async def get_app_config(
     db: AsyncSession = Depends(get_db),
@@ -36,7 +38,7 @@ async def update_app_config(
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
 ) -> Any:
-    """Update remote configuration while protecting existing secret keys from accidental overwrite."""
+    """Update configuration settings while protecting secrets and writing env keys directly to .env."""
     result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
     config = result.scalar_one_or_none()
     if not config:
@@ -48,19 +50,16 @@ async def update_app_config(
     for field, value in update_data.items():
         if value is None:
             continue
-        current_val = getattr(config, field, None)
-        if field in SECRET_FIELDS:
+        
+        # Check if field maps to .env
+        if field in ENV_KEY_MAP:
             if value == SECRET_MASK:
                 continue
-            if isinstance(value, str) and value.strip() == "":
-                if current_val is not None:
-                    setattr(config, field, None)
-                    changed_fields.append(f"{field} cleared")
-            else:
-                if current_val != value:
-                    setattr(config, field, value)
-                    changed_fields.append(f"{field} updated")
+            str_val = str(value) if value is not None else ""
+            if update_env_variable(field, str_val):
+                changed_fields.append(f"{field} updated in .env")
         else:
+            current_val = getattr(config, field, None)
             if current_val != value:
                 setattr(config, field, value)
                 changed_fields.append(f"{field}: {current_val} -> {value}")
@@ -78,3 +77,4 @@ async def update_app_config(
         )
 
     return build_masked_config_response(config)
+

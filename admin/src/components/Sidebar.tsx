@@ -4,45 +4,44 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BRAND_CONFIG } from "@/lib/brand";
 import {
-  BarChart3,
-  Settings2,
+  LayoutDashboard,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Users,
   LogOut,
   Bot,
-  MessageSquareText,
-  Terminal,
-  Activity,
+  MessageSquare,
+  ChevronRight,
 } from "lucide-react";
 
 const navSections = [
   {
-    title: "OPERATOR ANALYTICS",
+    title: "Analytics",
     items: [
-      { name: "System Overview", href: "/", icon: BarChart3 },
+      { name: "System Overview", href: "/", icon: LayoutDashboard },
     ],
   },
   {
-    title: "WAIFU & CHAT CONTROL",
+    title: "Characters & Chat",
     items: [
       { name: "Waifu Characters", href: "/characters", icon: Sparkles },
-      { name: "AI Chat Sandbox", href: "/chat", icon: MessageSquareText },
+      { name: "AI Chat Sandbox", href: "/chat", icon: MessageSquare },
     ],
   },
   {
-    title: "ACCOUNTS & SAFETY",
+    title: "Users & Safety",
     items: [
       { name: "User Accounts", href: "/users", icon: Users },
-      { name: "Safety & Reports", href: "/reports", icon: ShieldAlert },
+      { name: "Safety Reports", href: "/reports", icon: ShieldAlert },
     ],
   },
   {
-    title: "REMOTE VAULT & LOGS",
+    title: "Infrastructure",
     items: [
-      { name: "Remote Config Vault", href: "/config", icon: Settings2 },
-      { name: "Telemetry & Security", href: "/logs", icon: ShieldCheck },
+      { name: "Remote Config", href: "/config", icon: Settings },
+      { name: "Security & Audit", href: "/logs", icon: ShieldCheck },
     ],
   },
 ];
@@ -56,30 +55,28 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-64 bg-[#08080C]/95 backdrop-blur-xl text-zinc-300 border-r border-zinc-800/80 flex flex-col h-screen sticky top-0 z-20 shadow-2xl flex-shrink-0 font-sans">
+    <aside className="w-64 bg-[#0D0D10] text-zinc-300 border-r border-[#1F1F23] flex flex-col h-screen sticky top-0 z-20 flex-shrink-0 font-sans">
       {/* Brand Header */}
-      <div className="p-5 border-b border-zinc-800/80 flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-500 via-indigo-600 to-rose-500 flex items-center justify-center shadow-lg shadow-cyan-500/20 border border-cyan-400/40 relative">
-          <Bot className="w-6 h-6 text-white" />
-          <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#08080C] animate-pulse" />
+      <div className="p-5 border-b border-[#1F1F23] flex items-center gap-3">
+        <div className="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center text-white shadow-sm">
+          <Bot className="w-5 h-5" />
         </div>
         <div>
-          <h1 className="font-black text-base text-white tracking-tight font-mono flex items-center gap-1.5">
-            <span>{BRAND_CONFIG.appName}</span>
-            <span className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/40">V1</span>
-          </h1>
-          <span className="text-[10px] text-zinc-400 font-mono flex items-center gap-1">
-            <Terminal className="w-3 h-3 text-cyan-400" />
-            Operator Vault
-          </span>
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-bold text-sm text-white tracking-tight">{BRAND_CONFIG.appName}</h1>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700 font-mono">
+              Admin
+            </span>
+          </div>
+          <p className="text-[11px] text-zinc-500 font-normal">Operator Console</p>
         </div>
       </div>
 
       {/* Categorized Navigation */}
-      <nav className="flex-1 p-4 space-y-6 overflow-y-auto">
+      <nav className="flex-1 p-3 space-y-5 overflow-y-auto">
         {navSections.map((sec) => (
-          <div key={sec.title} className="space-y-1.5">
-            <span className="px-3 text-[9px] font-mono font-black text-zinc-500 tracking-wider block mb-2 uppercase">
+          <div key={sec.title} className="space-y-1">
+            <span className="px-3 text-[11px] font-semibold text-zinc-500 tracking-tight block mb-1">
               {sec.title}
             </span>
             {sec.items.map((item) => {
@@ -89,17 +86,17 @@ export default function Sidebar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 ${
+                  className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
                     isActive
-                      ? "bg-cyan-500/10 text-cyan-400 border border-cyan-500/40 shadow-lg shadow-cyan-500/10 font-mono"
-                      : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+                      ? "bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-semibold"
+                      : "text-zinc-400 hover:text-white hover:bg-zinc-800/50"
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <Icon className={`w-4 h-4 ${isActive ? "text-cyan-400" : "text-zinc-500"}`} />
+                  <div className="flex items-center gap-2.5">
+                    <Icon className={`w-4 h-4 ${isActive ? "text-indigo-400" : "text-zinc-400"}`} />
                     <span>{item.name}</span>
                   </div>
-                  {isActive && <Activity className="w-3 h-3 text-cyan-400 animate-pulse" />}
+                  {isActive && <ChevronRight className="w-3.5 h-3.5 text-indigo-400/70" />}
                 </Link>
               );
             })}
@@ -108,13 +105,13 @@ export default function Sidebar() {
       </nav>
 
       {/* Footer / Logout */}
-      <div className="p-4 border-t border-zinc-800/80">
+      <div className="p-3 border-t border-[#1F1F23]">
         <button
           onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-mono font-bold text-rose-400 bg-rose-500/5 hover:bg-rose-500/15 transition-all border border-rose-500/20"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-all border border-transparent hover:border-rose-500/20"
         >
-          <LogOut className="w-4 h-4" />
-          Disconnect Session
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Disconnect Session</span>
         </button>
       </div>
     </aside>
