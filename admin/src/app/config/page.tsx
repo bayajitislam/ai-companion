@@ -27,11 +27,12 @@ import {
 } from "lucide-react";
 
 const PROVIDER_OPTIONS = [
-  { id: "gemini", name: "Google Gemini AI", models: ["gemini-3.5-flash", "gemini-2.5-pro", "gemini-flash-latest"] },
+  { id: "gemini", name: "Google Gemini AI", models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-flash-latest"] },
   { id: "openai", name: "OpenAI GPT-4", models: ["gpt-4o-mini", "gpt-4o"] },
   { id: "deepseek", name: "DeepSeek Engine", models: ["deepseek-chat", "deepseek-reasoner"] },
   { id: "openrouter", name: "OpenRouter / Custom AI", models: ["moonshot-v1-8k", "meta-llama/llama-3.3-70b-instruct"] },
 ];
+
 
 export default function ConfigPage() {
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -79,10 +80,11 @@ export default function ConfigPage() {
   const [smtpFromEmail, setSmtpFromEmail] = useState("");
 
   const [freeProvider, setFreeProvider] = useState("gemini");
-  const [freeModel, setFreeModel] = useState("gemini-3.5-flash");
+  const [freeModel, setFreeModel] = useState("gemini-2.5-flash");
 
   const [vipProvider, setVipProvider] = useState("gemini");
-  const [vipModel, setVipModel] = useState("gemini-3.5-flash");
+  const [vipModel, setVipModel] = useState("gemini-2.5-flash");
+
 
   const fetchConfig = async () => {
     setLoading(true);

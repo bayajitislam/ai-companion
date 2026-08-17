@@ -1,5 +1,6 @@
-from typing import List, Union
-from pydantic import AnyHttpUrl, EmailStr, validator
+from typing import Any, List, Union
+
+from pydantic import AnyHttpUrl, EmailStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,11 +31,14 @@ class Settings(BaseSettings):
     POSTGRES_PORT: int = 5432
     DATABASE_URL: Union[str, None] = None
 
-    @validator("DATABASE_URL", pre=True)
-    def assemble_db_connection(cls, v: Union[str, None], values: dict) -> str:
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def assemble_db_connection(cls, v: Union[str, None], info: Any = None) -> str:
         if isinstance(v, str) and v.strip():
             return v
-        return f"postgresql+asyncpg://{values.get('POSTGRES_USER')}:{values.get('POSTGRES_PASSWORD')}@{values.get('POSTGRES_SERVER')}:{values.get('POSTGRES_PORT')}/{values.get('POSTGRES_DB')}"
+        data = info.data if hasattr(info, "data") else {}
+        return f"postgresql+asyncpg://{data.get('POSTGRES_USER', 'ai_companion')}:{data.get('POSTGRES_PASSWORD', 'change_me')}@{data.get('POSTGRES_SERVER', 'localhost')}:{data.get('POSTGRES_PORT', 5432)}/{data.get('POSTGRES_DB', 'ai_companion')}"
+
 
     # JWT Security
     SECRET_KEY: str = "87a0f7c2d5e4b1a3c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f8a0b2"

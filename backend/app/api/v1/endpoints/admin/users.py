@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user, get_db
 from app.models.conversation import Conversation
+from app.models.guest import GuestSession
 from app.models.message import Message
 from app.models.user import User
 from app.services.audit_service import log_admin_action
@@ -17,6 +18,42 @@ from .shared import (
 )
 
 router = APIRouter()
+
+
+@router.get("/guest-sessions")
+async def list_guest_sessions(
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+    limit: int = 50,
+    offset: int = 0,
+) -> Any:
+    """List guest trial sessions with message usage and account conversion status."""
+    total_count = (await db.execute(select(func.count(GuestSession.id)))).scalar_one()
+
+    result = await db.execute(
+        select(GuestSession)
+        .order_by(GuestSession.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    sessions = result.scalars().all()
+
+    return {
+        "total_guest_sessions": total_count,
+        "sessions": [
+            {
+                "id": str(s.id),
+                "ai_replies_used": s.ai_replies_used,
+                "is_converted": s.converted_user_id is not None,
+                "converted_user_id": str(s.converted_user_id) if s.converted_user_id else None,
+                "converted_at": s.converted_at,
+                "created_at": s.created_at,
+                "last_seen_at": s.last_seen_at,
+            }
+            for s in sessions
+        ],
+    }
+
 
 
 @router.get("/users", response_model=List[AdminUserResponse])
