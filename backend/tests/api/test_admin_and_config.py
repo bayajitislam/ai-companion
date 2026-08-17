@@ -1,0 +1,100 @@
+import pytest
+from httpx import AsyncClient
+
+
+@pytest.mark.asyncio
+async def test_get_public_config(client: AsyncClient):
+    response = await client.get("/api/v1/config")
+    assert response.status_code == 200
+    data = response.json()
+    assert "admob_enabled" in data
+    assert "ad_banner_unit_id" in data
+    assert "max_daily_free_messages" in data
+    assert data["admob_enabled"] is True
+
+    # Critical Security Check: Public config endpoint MUST NOT leak backend secrets
+    assert "gemini_api_key" not in data
+    assert "openai_api_key" not in data
+    assert "smtp_password" not in data
+    assert "cloudinary_api_secret" not in data
+
+
+@pytest.mark.asyncio
+async def test_create_report(client: AsyncClient):
+    # Register & Login User
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "reporter@example.com", "password": "Password123"},
+    )
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "reporter@example.com", "password": "Password123"},
+    )
+    token = login_res.json()["access_token"]
+
+    response = await client.post(
+        "/api/v1/reports",
+        json={
+            "reason": "Inappropriate response",
+            "details": "The character was overly aggressive.",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 201
+    data = response.json()
+    assert data["reason"] == "Inappropriate response"
+    assert data["status"] == "pending"
+    assert "id" in data
+
+
+@pytest.mark.asyncio
+async def test_delete_user_account(client: AsyncClient):
+    # Register & Login
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "tobedeleted@example.com", "password": "Password123"},
+    )
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "tobedeleted@example.com", "password": "Password123"},
+    )
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Delete account
+    del_res = await client.delete("/api/v1/me", headers=headers)
+    assert del_res.status_code == 200
+    assert "deleted" in del_res.json()["message"]
+
+    # Verify user profile no longer exists
+    profile_res = await client.get("/api/v1/me", headers=headers)
+    assert profile_res.status_code == 404 or profile_res.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_admin_permissions_guard(client: AsyncClient):
+    # Regular non-superuser
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "regular@example.com", "password": "Password123"},
+    )
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "regular@example.com", "password": "Password123"},
+    )
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Expect 403 Forbidden on all admin endpoints
+    analytics_res = await client.get("/api/v1/admin/analytics", headers=headers)
+    assert analytics_res.status_code == 403
+
+    reports_res = await client.get("/api/v1/admin/reports", headers=headers)
+    assert reports_res.status_code == 403
+
+    config_res = await client.put(
+        "/api/v1/admin/config",
+        json={"admob_enabled": False},
+        headers=headers,
+    )
+    assert config_res.status_code == 403

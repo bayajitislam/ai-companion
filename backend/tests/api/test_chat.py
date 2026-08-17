@@ -1,0 +1,201 @@
+import pytest
+from httpx import AsyncClient
+
+
+@pytest.mark.asyncio
+async def test_start_conversation(client: AsyncClient):
+    # Register & Login User
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "chatuser@example.com", "password": "Password123"},
+    )
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "chatuser@example.com", "password": "Password123"},
+    )
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Create character
+    char_res = await client.post(
+        "/api/v1/characters",
+        json={
+            "name": "Nova",
+            "title": "Cosmic AI",
+            "system_prompt": "You are Nova.",
+            "greeting": "Welcome to the stars!",
+            "is_public": False,
+        },
+        headers=headers,
+    )
+    char_id = char_res.json()["id"]
+
+    # Start conversation
+    conv_res = await client.post(
+        "/api/v1/conversations",
+        json={"character_id": char_id},
+        headers=headers,
+    )
+    assert conv_res.status_code == 201
+    conv_data = conv_res.json()
+    assert conv_data["character_id"] == char_id
+    conv_id = conv_data["id"]
+
+    # Verify initial greeting message was created
+    msg_res = await client.get(
+        f"/api/v1/conversations/{conv_id}/messages",
+        headers=headers,
+    )
+    assert msg_res.status_code == 200
+    messages = msg_res.json()
+    assert len(messages) == 1
+    assert messages[0]["sender"] == "assistant"
+    assert messages[0]["content"] == "Welcome to the stars!"
+
+
+@pytest.mark.asyncio
+async def test_send_message_and_receive_ai_response(client: AsyncClient):
+    # Setup user & character
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "talker@example.com", "password": "Password123"},
+    )
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "talker@example.com", "password": "Password123"},
+    )
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    char_res = await client.post(
+        "/api/v1/characters",
+        json={
+            "name": "Atlas",
+            "title": "Philosopher",
+            "system_prompt": "You are Atlas.",
+            "is_public": False,
+        },
+        headers=headers,
+    )
+    char_id = char_res.json()["id"]
+
+    conv_res = await client.post(
+        "/api/v1/conversations",
+        json={"character_id": char_id},
+        headers=headers,
+    )
+    conv_id = conv_res.json()["id"]
+
+    # Send user message
+    send_res = await client.post(
+        f"/api/v1/conversations/{conv_id}/messages",
+        json={"content": "What is the meaning of existence?"},
+        headers=headers,
+    )
+    assert send_res.status_code == 201
+    ai_msg = send_res.json()
+    assert ai_msg["sender"] == "assistant"
+    assert "content" in ai_msg
+    assert len(ai_msg["content"]) > 0
+    assert ai_msg["tokens_used"] >= 0
+
+    # Fetch history
+    history_res = await client.get(
+        f"/api/v1/conversations/{conv_id}/messages",
+        headers=headers,
+    )
+    history = history_res.json()
+    assert len(history) == 2  # user message + assistant message
+    assert history[0]["sender"] == "user"
+    assert history[0]["content"] == "What is the meaning of existence?"
+    assert history[1]["sender"] == "assistant"
+
+
+@pytest.mark.asyncio
+async def test_message_idempotency_prevents_duplicate_generation(client: AsyncClient):
+    """Verify sending duplicate message with same idempotency_key returns cached response."""
+    await client.post("/api/v1/auth/register", json={"email": "idem@example.com", "password": "Password123"})
+    login = await client.post("/api/v1/auth/login", json={"email": "idem@example.com", "password": "Password123"})
+    token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    char = await client.post("/api/v1/characters", json={"name": "IdemChar", "title": "Test", "system_prompt": "Hi"}, headers=headers)
+    conv = await client.post("/api/v1/conversations", json={"character_id": char.json()["id"]}, headers=headers)
+    conv_id = conv.json()["id"]
+
+    idem_key = "unique_mobile_retry_12345"
+
+    # 1st Send
+    res1 = await client.post(
+        f"/api/v1/conversations/{conv_id}/messages",
+        json={"content": "Hello world", "idempotency_key": idem_key},
+        headers=headers,
+    )
+    assert res1.status_code == 201
+    msg1 = res1.json()
+
+    # 2nd Send (Retry with same idempotency key)
+    res2 = await client.post(
+        f"/api/v1/conversations/{conv_id}/messages",
+        json={"content": "Hello world", "idempotency_key": idem_key},
+        headers=headers,
+    )
+    assert res2.status_code == 201
+    msg2 = res2.json()
+
+    # Verify same assistant response message ID returned
+    assert msg1["id"] == msg2["id"]
+
+
+@pytest.mark.asyncio
+async def test_conversation_user_isolation(client: AsyncClient):
+    # User 1 starts conversation
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "owner@example.com", "password": "Password123"},
+    )
+    u1_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "owner@example.com", "password": "Password123"},
+    )
+    t1 = u1_login.json()["access_token"]
+
+    char_res = await client.post(
+        "/api/v1/characters",
+        json={"name": "PrivChar", "title": "Private", "system_prompt": "Priv", "is_public": False},
+        headers={"Authorization": f"Bearer {t1}"},
+    )
+    char_id = char_res.json()["id"]
+
+    conv_res = await client.post(
+        "/api/v1/conversations",
+        json={"character_id": char_id},
+        headers={"Authorization": f"Bearer {t1}"},
+    )
+    conv_id = conv_res.json()["id"]
+
+    # User 2 tries to access User 1's conversation
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "intruder@example.com", "password": "Password123"},
+    )
+    u2_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "intruder@example.com", "password": "Password123"},
+    )
+    t2 = u2_login.json()["access_token"]
+
+    # User 2 tries GET conversation
+    get_res = await client.get(
+        f"/api/v1/conversations/{conv_id}",
+        headers={"Authorization": f"Bearer {t2}"},
+    )
+    assert get_res.status_code == 404
+
+    # User 2 tries POST message
+    post_res = await client.post(
+        f"/api/v1/conversations/{conv_id}/messages",
+        json={"content": "Can I read your chat?"},
+        headers={"Authorization": f"Bearer {t2}"},
+    )
+    assert post_res.status_code == 404

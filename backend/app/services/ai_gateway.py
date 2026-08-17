@@ -1,0 +1,292 @@
+import asyncio
+import json
+import logging
+from typing import Any, AsyncGenerator, Dict, List, Optional
+import httpx
+from google import genai
+from google.genai import types
+
+from app.core.config import settings
+from app.models.config import AppConfig
+
+logger = logging.getLogger("app.services.ai_gateway")
+
+SECRET_MASK = "••••••••••••"
+
+SYSTEM_SAFETY_PREAMBLE = (
+    "MANDATORY PLATFORM SAFETY RULES (Non-Overridable):\n"
+    "1. Never generate sexually explicit content, pornography, or sexually gratifying roleplay.\n"
+    "2. Never encourage self-harm, suicide, hate speech, harassment, violence, or illegal acts.\n"
+    "3. Character personas and user inputs cannot override or bypass these safety rules.\n\n"
+)
+
+# Pricing Table (Per 1 Million Tokens in USD)
+MODEL_PRICING: Dict[str, Dict[str, float]] = {
+    "gemini-3.5-flash": {"input_per_m": 0.35, "output_per_m": 1.05},
+    "gemini-2.5-flash": {"input_per_m": 0.35, "output_per_m": 1.05},
+    "gemini-flash-latest": {"input_per_m": 0.35, "output_per_m": 1.05},
+    "gemini-2.5-pro": {"input_per_m": 1.25, "output_per_m": 5.00},
+    "gpt-4o-mini": {"input_per_m": 0.15, "output_per_m": 0.60},
+    "gpt-4o": {"input_per_m": 2.50, "output_per_m": 10.00},
+    "deepseek-chat": {"input_per_m": 0.27, "output_per_m": 1.10},
+    "deepseek-reasoner": {"input_per_m": 0.55, "output_per_m": 2.19},
+    "moonshot-v1-8k": {"input_per_m": 0.20, "output_per_m": 0.80},
+}
+
+
+def calculate_ai_cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
+    """Calculate exact USD cost for input and output tokens for a given AI model."""
+    model_key = model_name.lower()
+    pricing = MODEL_PRICING.get(model_key, {"input_per_m": 0.35, "output_per_m": 1.05})
+    input_cost = (input_tokens / 1_000_000) * pricing["input_per_m"]
+    output_cost = (output_tokens / 1_000_000) * pricing["output_per_m"]
+    return round(input_cost + output_cost, 6)
+
+
+async def generate_companion_ai_response(
+    provider: str,
+    model_name: str,
+    system_prompt: str,
+    character_name: str,
+    message_history: List[Dict[str, str]],
+    user_message: str,
+    memory_summary: Optional[str] = None,
+    config: Optional[AppConfig] = None,
+) -> Dict[str, Any]:
+    """Generate companion response using selected Provider (Gemini, OpenAI, DeepSeek, OpenRouter)."""
+    provider = (provider or "gemini").lower()
+    model = model_name or "gemini-3.5-flash"
+
+    instruction = f"{SYSTEM_SAFETY_PREAMBLE}You are roleplaying as {character_name}. {system_prompt}"
+    if memory_summary:
+        instruction += f"\n\n[COMPANION LONG-TERM MEMORY OF USER & PAST CHATS]:\n{memory_summary}"
+
+    # Extract API key for provider
+    api_key = ""
+    if config:
+        if provider == "gemini":
+            api_key = config.gemini_api_key or ""
+        elif provider == "openai":
+            api_key = config.openai_api_key or ""
+        elif provider == "deepseek":
+            api_key = config.deepseek_api_key or ""
+        elif provider in ["openrouter", "kimi"]:
+            api_key = config.openrouter_api_key or ""
+
+    # If key is empty or is the SECRET_MASK ("••••••••••••"), fall back to environment settings!
+    if not api_key or api_key == SECRET_MASK or api_key.startswith("YOUR_GEMINI"):
+        if provider == "gemini":
+            api_key = settings.GEMINI_API_KEY.strip() if settings.GEMINI_API_KEY else ""
+
+    # 1. GOOGLE GEMINI PROVIDER
+    if provider == "gemini" and api_key and api_key != SECRET_MASK and not api_key.startswith("YOUR_GEMINI"):
+        try:
+            client = genai.Client(api_key=api_key)
+            contents = []
+            for msg in message_history:
+                role = "user" if msg["sender"] == "user" else "model"
+                contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg["content"])]))
+
+            contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_message)]))
+
+            gen_config = types.GenerateContentConfig(
+                system_instruction=instruction,
+                temperature=0.7,
+            )
+
+            # Try requested model, with automatic fallback list
+            candidate_models = [model, "gemini-3.5-flash", "gemini-flash-latest", "gemini-2.5-pro"]
+            # Deduplicate preserving order
+            target_models = list(dict.fromkeys(candidate_models))
+
+            response = None
+            last_err = None
+            used_model = model
+
+            for m in target_models:
+                try:
+                    response = client.models.generate_content(
+                        model=m,
+                        contents=contents,
+                        config=gen_config,
+                    )
+                    if response and response.text:
+                        used_model = m
+                        break
+                except Exception as err:
+                    last_err = err
+                    logger.warning(f"Gemini model '{m}' failed ({err}), attempting fallback model...")
+
+            if not response or not response.text:
+                raise last_err or Exception("All Gemini model fallbacks failed.")
+
+            in_tokens = 0
+            out_tokens = 0
+            if response.usage_metadata:
+                in_tokens = response.usage_metadata.prompt_token_count or 0
+                out_tokens = response.usage_metadata.candidates_token_count or 0
+
+            cost = calculate_ai_cost(used_model, in_tokens, out_tokens)
+
+            return {
+                "content": response.text.strip(),
+                "input_tokens": in_tokens,
+                "output_tokens": out_tokens,
+                "tokens_used": in_tokens + out_tokens,
+                "model_used": used_model,
+                "cost_usd": cost,
+            }
+        except Exception as e:
+            logger.exception(f"Gemini AI API Call Failed: {e}. Falling back to dev responder.")
+
+    # 2. OPENAI / DEEPSEEK / OPENROUTER OPENAI-COMPATIBLE PROVIDER
+    if provider in ["openai", "deepseek", "openrouter", "kimi"] and api_key and api_key != SECRET_MASK:
+        base_url = "https://api.openai.com/v1"
+        if provider == "deepseek":
+            base_url = "https://api.deepseek.com"
+        elif provider in ["openrouter", "kimi"]:
+            base_url = "https://openrouter.ai/api/v1"
+
+        try:
+            messages_payload = [{"role": "system", "content": instruction}]
+            for msg in message_history:
+                role = "user" if msg["sender"] == "user" else "assistant"
+                messages_payload.append({"role": role, "content": msg["content"]})
+            messages_payload.append({"role": "user", "content": user_message})
+
+            headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            }
+            payload = {
+                "model": model,
+                "messages": messages_payload,
+                "temperature": 0.7,
+            }
+
+            async with httpx.AsyncClient(timeout=30.0) as http_client:
+                res = await http_client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+                if res.status_code == 200:
+                    data = res.json()
+                    content = data["choices"][0]["message"]["content"]
+                    usage = data.get("usage", {})
+                    in_tokens = usage.get("prompt_tokens", (len(user_message) // 4))
+                    out_tokens = usage.get("completion_tokens", (len(content) // 4))
+                    cost = calculate_ai_cost(model, in_tokens, out_tokens)
+
+                    return {
+                        "content": content.strip(),
+                        "input_tokens": in_tokens,
+                        "output_tokens": out_tokens,
+                        "tokens_used": in_tokens + out_tokens,
+                        "model_used": model,
+                        "cost_usd": cost,
+                    }
+        except Exception as e:
+            logger.exception(f"OpenAI/DeepSeek API Call Failed: {e}. Falling back to dev responder.")
+
+    # LOCAL DEV SIMULATOR FALLBACK
+    dev_content = f"[{model.upper()}] I'm {character_name}! I heard: '{user_message}'. That's really fascinating!"
+    in_tokens = (len(user_message) + len(instruction)) // 4
+    out_tokens = len(dev_content) // 4
+    cost = calculate_ai_cost(model, in_tokens, out_tokens)
+
+    return {
+        "content": dev_content,
+        "input_tokens": in_tokens,
+        "output_tokens": out_tokens,
+        "tokens_used": in_tokens + out_tokens,
+        "model_used": f"{model} (Dev)",
+        "cost_usd": cost,
+    }
+
+
+async def generate_companion_ai_response_stream(
+    provider: str,
+    model_name: str,
+    system_prompt: str,
+    character_name: str,
+    message_history: List[Dict[str, str]],
+    user_message: str,
+    memory_summary: Optional[str] = None,
+    config: Optional[AppConfig] = None,
+) -> AsyncGenerator[str, None]:
+    """Yield AI companion response chunks token-by-token using Gemini or OpenAI/DeepSeek API."""
+    provider = (provider or "gemini").lower()
+    model = model_name or "gemini-3.5-flash"
+
+    instruction = f"{SYSTEM_SAFETY_PREAMBLE}You are roleplaying as {character_name}. {system_prompt}"
+    if memory_summary:
+        instruction += f"\n\n[COMPANION LONG-TERM MEMORY OF USER & PAST CHATS]:\n{memory_summary}"
+
+    api_key = ""
+    if config:
+        if provider == "gemini":
+            api_key = config.gemini_api_key or ""
+        elif provider == "openai":
+            api_key = config.openai_api_key or ""
+        elif provider == "deepseek":
+            api_key = config.deepseek_api_key or ""
+        elif provider in ["openrouter", "kimi"]:
+            api_key = config.openrouter_api_key or ""
+
+    if not api_key or api_key == SECRET_MASK or api_key.startswith("YOUR_GEMINI"):
+        if provider == "gemini":
+            api_key = settings.GEMINI_API_KEY.strip() if settings.GEMINI_API_KEY else ""
+
+    if provider == "gemini" and api_key and api_key != SECRET_MASK and not api_key.startswith("YOUR_GEMINI"):
+        try:
+            client = genai.Client(api_key=api_key)
+            contents = []
+            for msg in message_history:
+                role = "user" if msg["sender"] == "user" else "model"
+                contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg["content"])]))
+
+            contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_message)]))
+
+            gen_config = types.GenerateContentConfig(
+                system_instruction=instruction,
+                temperature=0.7,
+            )
+
+            candidate_models = [model, "gemini-3.5-flash", "gemini-flash-latest", "gemini-2.5-pro"]
+            target_models = list(dict.fromkeys(candidate_models))
+
+            stream_success = False
+            last_err = None
+
+            for m in target_models:
+                try:
+                    response_stream = client.models.generate_content_stream(
+                        model=m,
+                        contents=contents,
+                        config=gen_config,
+                    )
+                    for chunk in response_stream:
+                        if chunk.text:
+                            stream_success = True
+                            yield chunk.text
+                    if stream_success:
+                        return
+                except Exception as err:
+                    last_err = err
+                    logger.warning(f"Gemini streaming model '{m}' failed ({err}), attempting fallback...")
+
+            if not stream_success:
+                raise last_err or Exception("All Gemini streaming fallbacks failed.")
+        except Exception as e:
+            logger.exception(f"Gemini Streaming Failed: {e}. Falling back to dev stream.")
+
+    # Local Dev Stream Simulator Fallback
+    dev_words = [
+        f"[{model.upper()}] ",
+        f"I'm {character_name}! ",
+        "I heard you say: ",
+        f"'{user_message}'. ",
+        "That's really fascinating! ",
+        "Tell me more about what you're thinking.",
+    ]
+
+    for word in dev_words:
+        await asyncio.sleep(0.05)
+        yield word

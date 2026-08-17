@@ -1,0 +1,190 @@
+import axios from "axios";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+
+export const api = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
+api.interceptors.request.use((config) => {
+  if (typeof window !== "undefined") {
+    const token = localStorage.getItem("admin_token");
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (!error.response && error.message === "Network Error") {
+      console.warn("[API_NETWORK_NOTICE]: FastAPI backend server is unreachable at " + API_BASE_URL + ". Ensure uvicorn is running on port 8000.");
+    }
+    return Promise.reject(error);
+  }
+);
+
+export interface AppConfig {
+  id: number;
+  admob_enabled: boolean;
+  ad_banner_unit_id: string;
+  ad_interstitial_unit_id: string;
+  ad_rewarded_unit_id: string;
+  max_daily_free_messages: number;
+  maintenance_mode: boolean;
+
+  // AI Emergency Controls
+  ai_generation_enabled?: boolean;
+  global_daily_ai_limit?: number;
+
+  // App Release Version Control (Soft & Hard Updates)
+  min_supported_version?: string;
+  latest_version?: string;
+  force_update_message?: string;
+  play_store_url?: string;
+
+  // Provider Vault & Model Router Settings
+  gemini_api_key?: string;
+  openai_api_key?: string;
+  deepseek_api_key?: string;
+  openrouter_api_key?: string;
+
+  // Cloud CDN Settings
+  cloudinary_cloud_name?: string;
+  cloudinary_api_key?: string;
+  cloudinary_api_secret?: string;
+
+  // Google OAuth Settings
+  google_client_id?: string;
+
+  // Email SMTP Settings
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_user?: string;
+  smtp_password?: string;
+  smtp_from_email?: string;
+
+  free_user_provider: string;
+  free_user_model: string;
+  vip_user_provider: string;
+  vip_user_model: string;
+
+  updated_at: string;
+}
+
+export interface AuditLog {
+  id: string;
+  admin_id: string;
+  admin_email: string;
+  action: string;
+  target_type?: string;
+  target_id?: string;
+  details?: string;
+  created_at: string;
+}
+
+export interface BannedIP {
+  id: string;
+  ip_address: string;
+  reason?: string;
+  created_at: string;
+}
+
+export interface Report {
+  id: string;
+  user_id?: string;
+  character_id?: string;
+  conversation_id?: string;
+  message_id?: string;
+  reason: string;
+  details?: string;
+  status: "pending" | "reviewed" | "resolved" | "dismissed";
+  created_at: string;
+}
+
+export interface ModelUsageBreakdown {
+  model_name: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+}
+
+export interface SystemErrorLog {
+  id: string;
+  error_type: string;
+  severity: "critical" | "warning" | "info" | string;
+  source: string;
+  message: string;
+  user_email?: string;
+  created_at: string;
+}
+
+export interface GuestFunnelMetrics {
+  guests_today: number;
+  guests_7d: number;
+  guests_30d: number;
+  total_guests: number;
+  total_conversions: number;
+  conversion_rate_pct: number;
+  total_guest_ai_replies: number;
+  funnel_sessions_created: number;
+  funnel_chat_started: number;
+  funnel_gate_shown: number;
+  funnel_converted: number;
+}
+
+export interface AnalyticsData {
+  total_users: number;
+  active_users: number;
+  verified_users: number;
+  total_conversations: number;
+  total_messages: number;
+  total_tokens_used: number;
+  estimated_ai_cost_usd: number;
+  pending_reports_count: number;
+  model_breakdown: ModelUsageBreakdown[];
+  total_error_logs?: number;
+  ai_quota_errors?: number;
+  smtp_errors?: number;
+  recent_errors?: SystemErrorLog[];
+}
+
+export interface Character {
+  id: string;
+  name: string;
+  title: string;
+  description?: string;
+  system_prompt: string;
+  greeting?: string;
+  avatar_url?: string;
+  category: string;
+  is_public: boolean;
+  access_level?: string;
+  is_featured?: boolean;
+  is_active?: boolean;
+  access_code?: string;
+  locked?: boolean;
+  creator_id?: string;
+  creator_email?: string;
+  created_at: string;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  full_name?: string;
+  is_active: boolean;
+  is_superuser: boolean;
+  is_verified: boolean;
+  is_premium: boolean;
+  google_id?: string;
+  total_tokens_used: number;
+  total_conversations: number;
+  created_at: string;
+}

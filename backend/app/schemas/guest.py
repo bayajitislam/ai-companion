@@ -1,0 +1,39 @@
+import uuid
+from datetime import datetime
+from typing import Optional
+from pydantic import BaseModel, ConfigDict
+
+
+class GuestSessionCreate(BaseModel):
+    first_character_id: Optional[uuid.UUID] = None
+
+
+class GuestSessionResponse(BaseModel):
+    guest_token: str
+    guest_id: uuid.UUID
+    featured_character_id: Optional[uuid.UUID] = None
+    guest_ai_replies_remaining: int = 1
+    expires_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AnalyticsEventCreate(BaseModel):
+    event_name: str
+    guest_token: Optional[str] = None
+    character_id: Optional[uuid.UUID] = None
+    metadata_json: Optional[dict] = None
+
+
+class GuestChatRequest(BaseModel):
+    guest_token: str
+    character_id: uuid.UUID
+    message: str
+
+
+class GuestChatResponse(BaseModel):
+    character_id: uuid.UUID
+    character_name: str
+    reply: str
+    guest_ai_replies_remaining: int
+    registration_required: bool = False
