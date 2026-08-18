@@ -33,6 +33,7 @@ import {
   UserCheck,
   Crown,
   Clock,
+  Download,
 } from "lucide-react";
 
 export default function LuxAutoGlassmorphismClockDashboard() {
@@ -46,6 +47,7 @@ export default function LuxAutoGlassmorphismClockDashboard() {
   const [activeTab, setActiveTab] = useState<"weekly" | "month" | "yearly">("weekly");
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [currentTime, setCurrentTime] = useState<string>("");
+  const [autoRefreshSec, setAutoRefreshSec] = useState<number>(0);
 
   const [loading, setLoading] = useState(true);
   const [loadingTrends, setLoadingTrends] = useState(false);
@@ -63,6 +65,38 @@ export default function LuxAutoGlassmorphismClockDashboard() {
     const interval = setInterval(updateClock, 1000);
     return () => clearInterval(interval);
   }, []);
+
+  // Auto-refresh telemetry interval effect
+  useEffect(() => {
+    if (autoRefreshSec <= 0) return;
+    const interval = setInterval(() => {
+      fetchDashboardData();
+      fetchTrends(timeRange);
+    }, autoRefreshSec * 1000);
+    return () => clearInterval(interval);
+  }, [autoRefreshSec, timeRange]);
+
+  const exportModelBreakdownCSV = () => {
+    if (!data?.model_breakdown || data.model_breakdown.length === 0) return;
+    const headers = ["AI Model", "Input Tokens", "Output Tokens", "Total Tokens", "Estimated Cost (USD)"];
+    const rows = data.model_breakdown.map((m) => [
+      `"${m.model_name}"`,
+      m.input_tokens,
+      m.output_tokens,
+      m.total_tokens,
+      m.cost_usd.toFixed(4),
+    ]);
+    const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `ai_model_billing_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
 
   const fetchDashboardData = async () => {
     setLoading(true);
@@ -205,6 +239,20 @@ export default function LuxAutoGlassmorphismClockDashboard() {
           <span className="text-xs text-zinc-500 font-mono hidden sm:inline">
             {lastUpdated ? `Fetched ${lastUpdated.toLocaleTimeString()}` : ""}
           </span>
+
+          {/* Auto Refresh Select Dropdown */}
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-300">
+            <span className="text-zinc-500 font-semibold">Auto:</span>
+            <select
+              value={autoRefreshSec}
+              onChange={(e) => setAutoRefreshSec(Number(e.target.value))}
+              className="bg-transparent text-amber-300 font-bold outline-none cursor-pointer"
+            >
+              <option value={0} className="bg-zinc-900 text-white">Off</option>
+              <option value={30} className="bg-zinc-900 text-white">Every 30s</option>
+              <option value={60} className="bg-zinc-900 text-white">Every 60s</option>
+            </select>
+          </div>
 
           <button
             onClick={() => { fetchDashboardData(); fetchTrends(timeRange); }}
@@ -753,7 +801,16 @@ export default function LuxAutoGlassmorphismClockDashboard() {
                 <p className="text-xs text-zinc-400">Detailed token metrics per active AI provider model</p>
               </div>
             </div>
-            <span className="text-xs font-mono text-zinc-500">Calculated rates</span>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={exportModelBreakdownCSV}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] hover:border-emerald-400/40 text-xs font-mono font-bold text-emerald-400 transition-all shadow-md"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
+              <span className="text-xs font-mono text-zinc-500">Calculated rates</span>
+            </div>
           </div>
 
           <div className="overflow-x-auto">

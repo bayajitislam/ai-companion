@@ -22,6 +22,7 @@ import {
   TrendingUp,
   Clock,
   Sparkles,
+  Download,
 } from "lucide-react";
 
 type FilterType = "all" | "active" | "banned" | "verified" | "google" | "premium";
@@ -252,6 +253,30 @@ export default function UserManagementPage() {
   const totalPages = Math.ceil(total / PAGE_SIZE);
   const totalGuestPages = Math.ceil(totalGuestSessions / PAGE_SIZE);
 
+  const exportUsersCSV = () => {
+    if (!users || users.length === 0) return;
+    const headers = ["ID", "Email", "Full Name", "Is Premium", "Is Superuser", "Is Active", "OAuth Provider", "Tokens Used"];
+    const rows = users.map((u) => [
+      `"${u.id}"`,
+      `"${u.email}"`,
+      `"${u.full_name || ""}"`,
+      u.is_premium ? "VIP" : "Standard",
+      u.is_superuser ? "Admin" : "User",
+      u.is_active ? "Active" : "Banned",
+      u.google_id ? "Google" : "Email",
+      u.total_tokens_used,
+    ]);
+    const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `user_accounts_export_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="space-y-8 w-full">
       {/* Title Header */}
@@ -270,15 +295,25 @@ export default function UserManagementPage() {
           </p>
         </div>
 
-        {/* Refresh Button */}
-        <button
-          onClick={() => (activeTab === "users" ? fetchUsers(page, searchTerm, filterType) : fetchGuestSessions(guestPage))}
-          disabled={loading || guestLoading}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-cyan-500/50 text-zinc-200 text-xs font-mono font-bold transition-all shadow-md self-start"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading || guestLoading ? "animate-spin" : ""}`} />
-          Refresh Directory
-        </button>
+        {/* Header Action Buttons */}
+        <div className="flex items-center gap-2 self-start">
+          <button
+            onClick={exportUsersCSV}
+            disabled={users.length === 0}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#13141F] border border-white/[0.08] hover:border-emerald-400/40 text-emerald-400 text-xs font-mono font-bold transition-all shadow-md disabled:opacity-40"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
+          <button
+            onClick={() => (activeTab === "users" ? fetchUsers(page, searchTerm, filterType) : fetchGuestSessions(guestPage))}
+            disabled={loading || guestLoading}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-cyan-500/50 text-zinc-200 text-xs font-mono font-bold transition-all shadow-md"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || guestLoading ? "animate-spin" : ""}`} />
+            Refresh Directory
+          </button>
+        </div>
       </div>
 
       {/* Main Tab Selector Bar */}
