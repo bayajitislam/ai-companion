@@ -6,8 +6,8 @@
 
 | Method | Endpoint Path | Auth Required | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/auth/register` | None | Register new account with optional `signup_guest_session_id` |
-| `POST` | `/api/v1/auth/login` | None | Authenticate email/password, return access & refresh JWT tokens |
+| `POST` | `/api/v1/auth/register` | None | Register new account with Argon2id password hashing and optional `signup_guest_session_id` |
+| `POST` | `/api/v1/auth/login` | None | Authenticate email/password via Argon2id, return access & refresh JWT tokens |
 | `POST` | `/api/v1/auth/google` | None | Google 1-Tap OAuth ID token authentication |
 | `POST` | `/api/v1/auth/refresh` | Refresh Token | Refresh expired access token |
 | `GET` | `/api/v1/me` | Bearer Token | Fetch current authenticated user profile |
@@ -22,7 +22,7 @@
 |---|---|---|---|
 | `POST` | `/api/v1/guest/session` | None | Get or create a guest session token (`guest_token_hash`) |
 | `GET` | `/api/v1/guest/session` | `X-Guest-Token` | Get current guest session limit status |
-| `POST` | `/api/v1/guest/chat` | `X-Guest-Token` | Send trial chat message to featured guest character |
+| `POST` | `/api/v1/guest/chat` | Body/Header Token | Send trial message to featured waifu; returns `GuestChatResponse` with `reply` containing generated AI content (`AIGatewayService.content`) |
 
 ---
 

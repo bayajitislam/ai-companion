@@ -8,10 +8,11 @@
 ## 1. Executive Summary & Current Position
 
 - **App Identity**: **Lashara — Anime AI Characters** (`com.lashara.ai`)
-- **Current Milestone**: Phase 1 Foundation Complete (Backend 100% operational, Admin 100% operational with telemetry/CSV export enhancements, Flutter Phase 1 Foundation & Screens built and verified with zero analyzer issues).
-- **Backend Status**: `IMPLEMENTED` — FastAPI REST endpoints, WebSocket streaming, multi-provider AI gateway (Gemini/OpenAI), guest session funnel, IP guard, audit logging, system error telemetry.
+- **Current Milestone**: Phase 1 Foundation & Pre-Integration Hardening Complete (Guest payload key mismatch fixed, Argon2id password security single source of truth established, AI Gateway production safety guard active, true incremental token streaming verified, zero Flutter analyzer issues).
+- **Backend Status**: `IMPLEMENTED & HARDENED` — FastAPI REST endpoints, true incremental WebSocket/SSE streaming, multi-provider AI gateway (Gemini/OpenAI/DeepSeek), Argon2id password hashing, production safety guard blocking silent mock fallbacks, guest session funnel, IP guard, audit logging, system error telemetry.
 - **Admin Status**: `IMPLEMENTED` — Next.js 14 App Router, live telemetry auto-refresh, ping latency badge, CSV export for billing & user vault, character manager, config kill-switch.
 - **Flutter Status**: `IMPLEMENTED` — Package `lashara` (`com.lashara.ai`), Riverpod 2.6 state management, Dio client with token interceptors, GoRouter, WebSocket chat streaming, Guest trial chat with registration modal, dark glassmorphic anime theme.
+
 
 ---
 

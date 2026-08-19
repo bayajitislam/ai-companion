@@ -188,7 +188,11 @@ async def generate_companion_ai_response(
         except Exception as e:
             logger.exception(f"OpenAI/DeepSeek API Call Failed: {e}. Falling back to dev responder.")
 
-    # LOCAL DEV SIMULATOR FALLBACK
+    # PRODUCTION SAFETY CHECK: Prevent silent dev fallbacks in production environment
+    if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+        raise RuntimeError("AI Provider API call failed or credentials missing in production environment.")
+
+    # LOCAL DEV SIMULATOR FALLBACK (Available only in non-production environments)
     dev_content = f"[{model.upper()}] I'm {character_name}! I heard: '{user_message}'. That's really fascinating!"
     in_tokens = (len(user_message) + len(instruction)) // 4
     out_tokens = len(dev_content) // 4
@@ -260,23 +264,45 @@ async def generate_companion_ai_response_stream(
 
             for m in target_models:
                 try:
-                    # The Gemini streaming SDK is also synchronous — collect all
-                    # chunks in a thread to avoid blocking the event loop per chunk.
-                    def _collect_stream(mdl: str) -> list[str]:
-                        chunks: list[str] = []
-                        for chunk in client.models.generate_content_stream(
-                            model=mdl,
-                            contents=contents,
-                            config=gen_config,
-                        ):
-                            if chunk.text:
-                                chunks.append(chunk.text)
-                        return chunks
+                    # True incremental streaming: Producer thread pushes chunks to Queue in real-time
+                    loop = asyncio.get_running_loop()
+                    queue: asyncio.Queue = asyncio.Queue()
+                    END_SENTINEL = object()
 
-                    collected = await asyncio.to_thread(_collect_stream, m)
-                    for text in collected:
+                    def _stream_producer(mdl: str):
+                        try:
+                            stream = client.models.generate_content_stream(
+                                model=mdl,
+                                contents=contents,
+                                config=gen_config,
+                            )
+                            for chunk in stream:
+                                if chunk.text:
+                                    loop.call_soon_threadsafe(queue.put_nowait, chunk.text)
+                        except Exception as exc:
+                            loop.call_soon_threadsafe(queue.put_nowait, exc)
+                        finally:
+                            loop.call_soon_threadsafe(queue.put_nowait, END_SENTINEL)
+
+                    import threading
+                    t = threading.Thread(target=_stream_producer, args=(m,), daemon=True)
+                    t.start()
+
+                    model_yielded = False
+                    while True:
+                        item = await queue.get()
+                        if item is END_SENTINEL:
+                            break
+                        if isinstance(item, Exception):
+                            if not model_yielded:
+                                raise item
+                            else:
+                                logger.warning(f"Gemini stream interrupted: {item}")
+                                break
+                        model_yielded = True
                         stream_success = True
-                        yield text
+                        yield item
+
                     if stream_success:
                         return
                 except Exception as err:
@@ -286,9 +312,13 @@ async def generate_companion_ai_response_stream(
             if not stream_success:
                 raise last_err or Exception("All Gemini streaming fallbacks failed.")
         except Exception as e:
-            logger.exception(f"Gemini Streaming Failed: {e}. Falling back to dev stream.")
+            logger.exception(f"Gemini Streaming Failed: {e}.")
 
-    # Local Dev Stream Simulator Fallback
+    # PRODUCTION SAFETY CHECK: Prevent silent dev streaming fallbacks in production environment
+    if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+        raise RuntimeError("AI Provider streaming API call failed or credentials missing in production environment.")
+
+    # Local Dev Stream Simulator Fallback (Available only in non-production environments)
     dev_words = [
         f"[{model.upper()}] ",
         f"I'm {character_name}! ",

@@ -189,7 +189,7 @@ async def guest_chat(
             user_message=req.message,
             config=app_config,
         )
-        reply_text = ai_res.get("text", character.greeting or "Hello! Ready to chat?")
+        reply_text = ai_res.get("content") or character.greeting or "Hello! Ready to chat?"
     except Exception:
         reply_text = character.greeting or "Hello! I am excited to talk with you!"
 

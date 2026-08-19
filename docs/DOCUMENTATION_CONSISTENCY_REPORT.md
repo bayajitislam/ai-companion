@@ -9,7 +9,12 @@
 ## 1. Overall Documentation Consistency Status
 
 - **Status**: `VERIFIED & CONSISTENT`
-- **Audit Result**: All 15 active documentation files (`README.md`, `AGENTS.md`, `docs/PROJECT_STATE.md`, `docs/ARCHITECTURE.md`, `docs/API_CONTRACT.md`, `docs/DATABASE.md`, `docs/DESIGN_SYSTEM.md`, feature specifications, and ADRs) accurately reflect the actual implementation across FastAPI backend, Next.js Admin console, and Lashara Flutter app (`com.lashara.ai`).
+- **Audit Result**: All active documentation files accurately reflect the actual implementation across FastAPI backend, Next.js Admin console, and Lashara Flutter app (`com.lashara.ai`).
+- **Pre-Integration Fixes Verified**:
+  1. Guest chat AI payload key mismatch fixed (`guest.py` reads `ai_res.get("content")`).
+  2. Single source of truth for password hashing established as **Argon2id** (`argon2-cffi`).
+  3. Production Safety Guard active in AI Gateway (`settings.ENVIRONMENT == "production"` blocks silent mock fallbacks).
+  4. True incremental Gemini token streaming implemented via thread-queue producer without buffering.
 - **Discrepancies / Mismatches**: 0 Critical, 0 High, 0 Medium, 0 Low.
 
 ---
@@ -18,8 +23,8 @@
 
 ### 1. Verified Backend State (`backend/`)
 - **Framework**: FastAPI (Python 3.11+)
-- **Security & IP Defense**: `IPGuardMiddleware` ([`backend/app/core/ip_guard.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/core/ip_guard.py)) inspects `X-Forwarded-For` / `request.client.host` and blocks banned IP addresses stored in `banned_ips` table.
-- **AI Gateway & Kill Switch**: [`ai_gateway.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/ai_gateway.py) evaluates `AppConfig.ai_kill_switch_enabled`. Supports dynamic provider switching (`gemini` / `openai`).
+- **Security & Password Hashing**: Argon2id password hashing ([`backend/app/core/security.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/core/security.py#L23)) via `argon2-cffi`. `IPGuardMiddleware` blocks banned IP addresses stored in `banned_ips` table.
+- **AI Gateway & Production Guard**: [`ai_gateway.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/ai_gateway.py) evaluates `AppConfig.ai_generation_enabled` kill switch and blocks silent dev mock fallbacks when `ENVIRONMENT=production`. Yields true incremental token streams using a thread-queue producer.
 - **Guest Session System**: [`backend/app/api/v1/endpoints/guest.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/guest.py) issues `guest_token_hash` sessions, enforces `guest_ai_replies_limit`, and tracks registration attribution via `signup_guest_session_id`.
 - **WebSocket Streaming**: [`websocket.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/websocket.py) streams real-time token chunks over `/api/v1/ws/conversations/{id}?token=<jwt>`.
 

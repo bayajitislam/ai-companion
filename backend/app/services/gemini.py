@@ -46,6 +46,9 @@ def summarize_conversation_history(
         except Exception as e:
             logger.error(f"Gemini Summarization API Failed: {e}. Using dev simulator.")
 
+    if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+        raise RuntimeError("Gemini Summarization API failed or unconfigured in production environment.")
+
     # Local Dev Simulator Memory Summarizer Fallback
     topics = [m["content"][:20] for m in messages_to_summarize if m["sender"] == "user"]
     topic_str = ", ".join(topics[:3]) if topics else "general chat"
@@ -110,6 +113,9 @@ def generate_companion_response(
         except Exception as e:
             logger.error(f"Gemini API Call Failed: {e}. Falling back to dev responder.")
 
+    if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+        raise RuntimeError("Gemini API call failed or unconfigured in production environment.")
+
     # Local Dev Simulator Fallback
     print(f"\n🤖 [GEMINI AI SERVICE SIMULATOR] Character: {character_name}")
     print(f"🤖 User Message: '{user_message}'")
@@ -167,6 +173,9 @@ async def generate_companion_response_stream(
             return
         except Exception as e:
             logger.error(f"Gemini Streaming API Failed: {e}. Falling back to dev stream simulator.")
+
+    if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+        raise RuntimeError("Gemini streaming API call failed or unconfigured in production environment.")
 
     # Local Dev Stream Simulator Fallback
     dev_words = [
