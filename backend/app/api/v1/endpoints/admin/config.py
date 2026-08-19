@@ -1,20 +1,24 @@
-"""Admin config management routes — GET and PUT /admin/config."""
+"""Admin config management routes — GET/PUT /admin/config and GET /admin/config/env-status."""
 from typing import Any
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user, get_db
+from app.core.config import settings
 from app.models.config import AppConfig
 from app.models.user import User
-from app.schemas.config import AppConfigResponse, AppConfigUpdate
+from app.schemas.config import (
+    AppConfigResponse,
+    AppConfigUpdate,
+    EnvStatusItem,
+    EnvStatusResponse,
+)
 from app.services.audit_service import log_admin_action
-from .shared import SECRET_FIELDS, SECRET_MASK, build_masked_config_response
+from .shared import build_masked_config_response
 
 router = APIRouter()
 
-
-from app.core.env_helper import ENV_KEY_MAP, update_env_variable
 
 @router.get("/config", response_model=AppConfigResponse)
 async def get_app_config(
@@ -32,37 +36,134 @@ async def get_app_config(
     return build_masked_config_response(config)
 
 
+@router.get("/config/env-status", response_model=EnvStatusResponse)
+async def get_env_status(
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Read-only Inspector for server environment configuration status.
+
+    Protects secrets: Returns ONLY whether each environment secret is configured or missing.
+    No secret credentials or raw strings are ever transmitted.
+    """
+    items = [
+        EnvStatusItem(
+            key="GEMINI_API_KEY",
+            name="Google Gemini AI API Key",
+            category="AI Provider",
+            is_configured=bool(settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.strip()),
+            description="Primary AI gateway model provider for companion conversations.",
+        ),
+        EnvStatusItem(
+            key="OPENAI_API_KEY",
+            name="OpenAI API Key (Optional)",
+            category="AI Provider",
+            is_configured=bool(settings.OPENAI_API_KEY and settings.OPENAI_API_KEY.strip()),
+            description="Optional secondary AI provider fallback (GPT-4o / GPT-4o-mini).",
+        ),
+        EnvStatusItem(
+            key="DEEPSEEK_API_KEY",
+            name="DeepSeek API Key (Optional)",
+            category="AI Provider",
+            is_configured=bool(settings.DEEPSEEK_API_KEY and settings.DEEPSEEK_API_KEY.strip()),
+            description="Optional secondary AI provider for DeepSeek V3/R1 models.",
+        ),
+        EnvStatusItem(
+            key="OPENROUTER_API_KEY",
+            name="OpenRouter API Key (Optional)",
+            category="AI Provider",
+            is_configured=bool(settings.OPENROUTER_API_KEY and settings.OPENROUTER_API_KEY.strip()),
+            description="Optional custom model routing gateway.",
+        ),
+        EnvStatusItem(
+            key="DATABASE_URL",
+            name="PostgreSQL Database Connection",
+            category="Database & Security",
+            is_configured=bool(settings.DATABASE_URL and settings.DATABASE_URL.strip()),
+            description="Active database connection string.",
+        ),
+        EnvStatusItem(
+            key="SECRET_KEY",
+            name="JWT Token Signing Secret",
+            category="Database & Security",
+            is_configured=bool(settings.SECRET_KEY and settings.SECRET_KEY.strip()),
+            description="Server secret key used for signing authentication JWT tokens.",
+        ),
+        EnvStatusItem(
+            key="GOOGLE_CLIENT_ID",
+            name="Google OAuth Client ID",
+            category="Authentication",
+            is_configured=bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_ID.strip()),
+            description="1-Tap Google authentication for Android and Web clients.",
+        ),
+        EnvStatusItem(
+            key="SMTP_PASSWORD",
+            name="SMTP Mail Server Password",
+            category="Email & Communications",
+            is_configured=bool(
+                settings.SMTP_PASSWORD
+                and settings.SMTP_PASSWORD.strip()
+                and "YOUR_SPACESHIP" not in settings.SMTP_PASSWORD
+            ),
+            description="SMTP server credentials for system emails and password resets.",
+        ),
+        EnvStatusItem(
+            key="CLOUDINARY_API_KEY",
+            name="Cloudinary CDN Credentials",
+            category="Storage & Media",
+            is_configured=bool(settings.CLOUDINARY_API_KEY and settings.CLOUDINARY_API_KEY.strip()),
+            description="Cloudinary CDN storage for character avatar uploads.",
+        ),
+    ]
+    return EnvStatusResponse(items=items)
+
+
 @router.put("/config", response_model=AppConfigResponse)
 async def update_app_config(
     body: AppConfigUpdate,
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
 ) -> Any:
-    """Update configuration settings while protecting secrets and writing env keys directly to .env."""
+    """Update database-backed operational settings.
+
+    SECURITY ENFORCEMENT: Server environment secrets (.env / Docker vars) CANNOT be mutated
+    via Web API requests. Environment credentials must remain strictly server-side.
+    """
     result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
     config = result.scalar_one_or_none()
     if not config:
         config = AppConfig(id=1)
         db.add(config)
 
+    # Safe operational fields stored in AppConfig database table
+    OPERATIONAL_FIELDS = {
+        "admob_enabled",
+        "ad_banner_unit_id",
+        "ad_interstitial_unit_id",
+        "ad_rewarded_unit_id",
+        "max_daily_free_messages",
+        "maintenance_mode",
+        "ai_generation_enabled",
+        "global_daily_ai_limit",
+        "min_supported_version",
+        "latest_version",
+        "force_update_message",
+        "play_store_url",
+        "free_user_provider",
+        "free_user_model",
+        "vip_user_provider",
+        "vip_user_model",
+    }
+
     update_data = body.model_dump(exclude_unset=True)
     changed_fields = []
+
     for field, value in update_data.items():
-        if value is None:
+        if value is None or field not in OPERATIONAL_FIELDS:
             continue
-        
-        # Check if field maps to .env
-        if field in ENV_KEY_MAP:
-            if value == SECRET_MASK:
-                continue
-            str_val = str(value) if value is not None else ""
-            if update_env_variable(field, str_val):
-                changed_fields.append(f"{field} updated in .env")
-        else:
-            current_val = getattr(config, field, None)
-            if current_val != value:
-                setattr(config, field, value)
-                changed_fields.append(f"{field}: {current_val} -> {value}")
+        current_val = getattr(config, field, None)
+        if current_val != value:
+            setattr(config, field, value)
+            changed_fields.append(f"{field}: {current_val} -> {value}")
 
     if changed_fields:
         await db.commit()
@@ -73,8 +174,7 @@ async def update_app_config(
             action="update_app_config",
             target_type="config",
             target_id="1",
-            details=f"Updated: {', '.join(changed_fields)}",
+            details=f"Updated operational settings: {', '.join(changed_fields)}",
         )
 
     return build_masked_config_response(config)
-

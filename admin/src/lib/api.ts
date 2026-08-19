@@ -77,6 +77,14 @@ export interface AppConfig {
   updated_at: string;
 }
 
+export interface EnvStatusItem {
+  key: string;
+  name: string;
+  category: string;
+  is_configured: boolean;
+  description: string;
+}
+
 export interface AuditLog {
   id: string;
   admin_id: string;

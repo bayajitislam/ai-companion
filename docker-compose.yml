@@ -1,6 +1,8 @@
 services:
   postgres:
     image: postgres:17
+    container_name: lashara-postgres
+    restart: always
     environment:
       POSTGRES_DB: ai_companion
       POSTGRES_USER: ai_companion
@@ -9,6 +11,49 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_companion -d ai_companion"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: lashara-backend
+    restart: always
+    environment:
+      - ENVIRONMENT=production
+      - POSTGRES_SERVER=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=ai_companion
+      - POSTGRES_PASSWORD=change_me
+      - POSTGRES_DB=ai_companion
+      - DATABASE_URL=postgresql+asyncpg://ai_companion:change_me@postgres:5432/ai_companion
+      - SECRET_KEY=87a0f7c2d5e4b1a3c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f8a0b2
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    ports:
+      - "8000:8000"
+    volumes:
+      - backend_uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  admin:
+    build:
+      context: ./admin
+      dockerfile: Dockerfile
+    container_name: lashara-admin
+    restart: always
+    environment:
+      - PORT=3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
 
 volumes:
   postgres_data:
+  backend_uploads:

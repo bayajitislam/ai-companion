@@ -124,3 +124,16 @@ class MonetizationAdEligibilityResponse(BaseModel):
     rewarded_unit_id: str = ""
     interstitial_frequency: int = 10
     user_is_vip: bool = False
+
+
+class EnvStatusItem(BaseModel):
+    key: str
+    name: str
+    category: str
+    is_configured: bool
+    description: str
+
+
+class EnvStatusResponse(BaseModel):
+    items: list[EnvStatusItem]
+

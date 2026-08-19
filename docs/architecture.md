@@ -1,57 +1,63 @@
-# Architecture
+# Lashara — System Architecture & Component Boundaries
+
+---
+
+## 1. System Overview & Component Boundaries
 
 ```text
-Flutter Mobile ----HTTPS----> FastAPI ----> PostgreSQL
-                                  |
-                                  +-------> Gemini
-
-Next.js Admin ----HTTPS-------> FastAPI
+┌─────────────────────────────────────────────────────────┐
+│              Lashara Mobile App (Flutter)               │
+│          Package Name: com.lashara.ai                   │
+│   MVVM + Riverpod 2.6 + Dio 5.7 + WebSocket Client       │
+└──────────────┬───────────────────────────┬──────────────┘
+               │ HTTP REST                 │ WebSocket
+               ▼                           ▼
+┌─────────────────────────────────────────────────────────┐
+│                 FastAPI Backend Engine                  │
+│       Sole Source of Truth for Business Logic           │
+│   - Security & IP Guard      - Guest Session Engine     │
+│   - JWT Auth & Google OAuth  - Multi-Provider AI Gateway│
+│   - Audit Logging & Telemetry- Rate Limiter (SlowAPI)   │
+└──────────────┬───────────────────────────┬──────────────┘
+               │ SQLAlchemy ORM            │ SDK Calls
+               ▼                           ▼
+┌──────────────────────────────┐ ┌────────────────────────┐
+│     PostgreSQL Database      │ │      AI Providers      │
+│  Migrations 001-016 (Alembic)│ │ Google Gemini / OpenAI │
+└──────────────────────────────┘ └────────────────────────┘
+               ▲
+               │ REST API (Admin Endpoints)
+┌──────────────┴──────────────────────────────────────────┐
+│                 Next.js Admin Panel                     │
+│    Remote Config, AI Telemetry, Character Catalog,      │
+│     IP Ban Manager, Audit Logs, CSV Data Exporter       │
+└─────────────────────────────────────────────────────────┘
 ```
 
-## Responsibilities
+---
 
-### Flutter
-UI, local presentation state, navigation, secure client storage, API communication and AdMob SDK.
+## 2. Component Roles & Guarantees
 
-### FastAPI
-Authentication/session verification, authorization, business logic, character/chat/memory logic, Gemini integration, usage/cost tracking, rate limiting and admin APIs.
+### 1. FastAPI Backend (`backend/`)
+- **Role**: Source of truth for authentication, access control, guest limits, character availability, memory context assembly, and AI provider calls.
+- **Rule**: Clients (Flutter / Admin) NEVER directly access AI APIs or PostgreSQL. All logic passes through FastAPI endpoints.
 
-### PostgreSQL
-Application source of truth.
+### 2. Flutter Mobile Application (`mobile/`)
+- **Role**: Native client user interface for Android and iOS (`com.lashara.ai`).
+- **State Management**: **Riverpod 2.6**. State is managed in ViewModels/Notifiers. No GetX, Provider, or Bloc.
+- **Data Access**: UI widgets consume Repositories, which wrap `DioClient` or `ChatWebSocketClient`.
 
-### Gemini
-External AI provider, accessed only through FastAPI.
+### 3. Next.js Admin Panel (`admin/`)
+- **Role**: Operational management console for superusers.
+- **Capabilities**: Remote app configuration, AI model switching, kill-switch toggle, character creation, audit log inspection, IP banning, CSV telemetry data export.
 
-### Next.js
-Admin UI only. It must use FastAPI APIs and never directly access PostgreSQL.
+---
 
-## Architecture Style
-Use a **modular monolith** for V1. Do not use microservices.
+## 3. Communication Protocols
 
-## Backend Shape
-```text
-app/
-  api/
-  core/
-  models/
-  schemas/
-  services/
-  repositories/
-  integrations/
-  main.py
-```
-Use repositories only when useful; avoid needless abstractions.
-
-## Flutter Shape
-```text
-lib/
-  core/
-  features/
-    auth/
-    characters/
-    chat/
-    settings/
-```
-
-## Future Compatibility
-Keep AI provider integration behind a backend service boundary. Do not build multi-provider infrastructure in V1.
+1. **REST API (`/api/v1`)**:
+   - Base URL: `http://localhost:8000/api/v1` (Emulator: `http://10.0.2.2:8000/api/v1`).
+   - Authentication: `Authorization: Bearer <access_token>` or `X-Guest-Token: <guest_token>`.
+2. **WebSocket Streaming (`/api/v1/ws/conversations/{id}`)**:
+   - URL: `ws://localhost:8000/api/v1/ws/conversations/{id}?token=<jwt_token>`.
+   - Framing: Emits JSON chunks (`{"type": "chunk", "content": "..."}`, `{"type": "done"}`, `{"type": "error"}`).

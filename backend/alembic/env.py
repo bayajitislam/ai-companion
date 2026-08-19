@@ -18,10 +18,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Set database URL from app settings if not provided dynamically
-current_url = config.get_main_option("sqlalchemy.url")
-if not current_url or "driver://" in current_url:
-    config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# Always override database URL with settings.DATABASE_URL to respect env vars / Docker compose
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 
 target_metadata = Base.metadata
 
@@ -51,8 +49,11 @@ async def run_async_migrations() -> None:
     """In this scenario we need to create an Engine
     and associate a connection with the context.
     """
+    configuration = config.get_section(config.config_ini_section, {}).copy()
+    configuration["sqlalchemy.url"] = settings.DATABASE_URL
+
     connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
+        configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )

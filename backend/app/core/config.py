@@ -34,10 +34,18 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def assemble_db_connection(cls, v: Union[str, None], info: Any = None) -> str:
-        if isinstance(v, str) and v.strip():
-            return v
         data = info.data if hasattr(info, "data") else {}
-        return f"postgresql+asyncpg://{data.get('POSTGRES_USER', 'ai_companion')}:{data.get('POSTGRES_PASSWORD', 'change_me')}@{data.get('POSTGRES_SERVER', 'localhost')}:{data.get('POSTGRES_PORT', 5432)}/{data.get('POSTGRES_DB', 'ai_companion')}"
+        server = data.get("POSTGRES_SERVER", "localhost")
+        user = data.get("POSTGRES_USER", "ai_companion")
+        password = data.get("POSTGRES_PASSWORD", "change_me")
+        port = data.get("POSTGRES_PORT", 5432)
+        db = data.get("POSTGRES_DB", "ai_companion")
+
+        if isinstance(v, str) and v.strip():
+            if server != "localhost" and "@localhost" in v:
+                return v.replace("@localhost", f"@{server}")
+            return v
+        return f"postgresql+asyncpg://{user}:{password}@{server}:{port}/{db}"
 
 
     # JWT Security
