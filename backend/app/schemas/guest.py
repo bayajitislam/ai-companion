@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class GuestSessionCreate(BaseModel):
@@ -28,7 +28,7 @@ class AnalyticsEventCreate(BaseModel):
 class GuestChatRequest(BaseModel):
     guest_token: str
     character_id: uuid.UUID
-    message: str
+    message: str = Field(..., max_length=2000)
 
 
 class GuestChatResponse(BaseModel):

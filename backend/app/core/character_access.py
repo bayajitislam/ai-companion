@@ -44,7 +44,7 @@ class CharacterAccessPolicy:
             }
 
         # Registered User Evaluation
-        if character.access_level == "PREMIUM" and not user.is_premium and not user.is_superuser:
+        if character.access_level in ["PREMIUM", "VIP_REQUIRED"] and not user.is_premium and not user.is_superuser:
             return {
                 "allowed": False,
                 "access_code": "VIP_REQUIRED",

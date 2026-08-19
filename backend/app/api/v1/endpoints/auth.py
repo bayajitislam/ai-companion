@@ -322,7 +322,9 @@ async def request_email_otp(
 
 
 @router.post("/verify-otp")
+@limiter.limit("10/minute")
 async def verify_email_otp(
+    request: Request,
     body: OTPVerify,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
@@ -366,7 +368,9 @@ async def forgot_password(
 
 
 @router.post("/reset-password")
+@limiter.limit("10/minute")
 async def reset_password(
+    request: Request,
     body: ResetPasswordRequest,
     db: AsyncSession = Depends(get_db),
 ) -> Any:

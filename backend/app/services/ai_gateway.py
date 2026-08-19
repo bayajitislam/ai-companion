@@ -62,6 +62,9 @@ async def generate_companion_ai_response(
         instruction += f"\n\n[COMPANION LONG-TERM MEMORY OF USER & PAST CHATS]:\n{memory_summary}"
 
     # Extract API key for provider
+    if config and not config.ai_generation_enabled:
+        raise RuntimeError("AI generation is disabled by system administrator.")
+
     api_key = ""
     if config:
         if provider == "gemini":
@@ -95,7 +98,7 @@ async def generate_companion_ai_response(
             )
 
             # Try requested model, with automatic fallback list
-            candidate_models = [model, "gemini-3.5-flash", "gemini-flash-latest", "gemini-2.5-pro"]
+            candidate_models = [model, "gemini-3.5-flash", "gemini-flash-latest"]
             # Deduplicate preserving order
             target_models = list(dict.fromkeys(candidate_models))
 
@@ -226,6 +229,9 @@ async def generate_companion_ai_response_stream(
     if memory_summary:
         instruction += f"\n\n[COMPANION LONG-TERM MEMORY OF USER & PAST CHATS]:\n{memory_summary}"
 
+    if config and not config.ai_generation_enabled:
+        raise RuntimeError("AI generation is disabled by system administrator.")
+
     api_key = ""
     if config:
         if provider == "gemini":
@@ -256,7 +262,7 @@ async def generate_companion_ai_response_stream(
                 temperature=0.7,
             )
 
-            candidate_models = [model, "gemini-3.5-flash", "gemini-flash-latest", "gemini-2.5-pro"]
+            candidate_models = [model, "gemini-3.5-flash", "gemini-flash-latest"]
             target_models = list(dict.fromkeys(candidate_models))
 
             stream_success = False
@@ -331,3 +337,67 @@ async def generate_companion_ai_response_stream(
     for word in dev_words:
         await asyncio.sleep(0.05)
         yield word
+
+
+async def summarize_companion_memory(
+    character_name: str,
+    system_prompt: str,
+    existing_summary: Optional[str],
+    messages_to_summarize: List[Dict[str, str]],
+    config: Optional[AppConfig] = None,
+    provider: Optional[str] = None,
+    model_name: Optional[str] = None,
+) -> str:
+    """Summarize recent conversation history into a concise long-term memory update block using AI Gateway."""
+    if config and not config.ai_generation_enabled:
+        raise RuntimeError("AI generation is disabled by system administrator.")
+
+    prov = (provider or (config.free_user_provider if config else "gemini")).lower()
+    mdl = model_name or (config.free_user_model if config else "gemini-3.5-flash")
+
+    formatted_dialog = "\n".join(
+        [f"{m['sender'].upper()}: {m['content']}" for m in messages_to_summarize]
+    )
+
+    prompt = (
+        f"You are a long-term memory compression engine for an AI companion named {character_name}.\n"
+        f"Character Persona: {system_prompt}\n"
+    )
+    if existing_summary:
+        prompt += f"Existing Long-Term Memory Summary:\n{existing_summary}\n\n"
+
+    prompt += (
+        f"New Conversation Chunk To Compress:\n{formatted_dialog}\n\n"
+        f"TASK: Write a concise 2-3 sentence updated memory summary capturing user facts (name, hobbies, preferences, topics discussed) and relationship context. Keep it factual and brief."
+    )
+
+    try:
+        res = await generate_companion_ai_response(
+            provider=prov,
+            model_name=mdl,
+            system_prompt="You are a memory summarizer system.",
+            character_name=character_name,
+            message_history=[],
+            user_message=prompt,
+            config=config,
+        )
+        if res and res.get("content"):
+            return res["content"].strip()
+    except Exception as e:
+        logger.error(f"AI Gateway Memory Summarization Failed ({e}). Using fallback summary.")
+
+    if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+        raise RuntimeError("AI Gateway Summarization failed or unconfigured in production environment.")
+
+    # Local Dev Simulator Memory Summarizer Fallback
+    topics = [m["content"][:20] for m in messages_to_summarize if m.get("sender") == "user"]
+    topic_str = ", ".join(topics[:3]) if topics else "general chat"
+
+    dev_summary = (
+        f"User enjoys talking with {character_name} about {topic_str}. "
+        f"They share a warm relationship and continue exploring shared interests together."
+    )
+    if existing_summary:
+        dev_summary = f"{existing_summary} User recently discussed {topic_str}."
+
+    return dev_summary

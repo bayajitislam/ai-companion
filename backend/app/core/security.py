@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
@@ -34,15 +34,20 @@ def create_access_token(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
     to_encode = {"exp": expire, "sub": str(subject), "type": "access"}
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
+    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
+    return encoded_jwt
 
 
-def create_refresh_token(subject: Union[str, Any]) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(
-        days=settings.REFRESH_TOKEN_EXPIRE_DAYS
-    )
+def create_refresh_token(subject: Union[str, Any], expires_delta: Optional[timedelta] = None) -> str:
+    if expires_delta:
+        expire = datetime.now(timezone.utc) + expires_delta
+    else:
+        expire = datetime.now(timezone.utc) + timedelta(
+            days=settings.REFRESH_TOKEN_EXPIRE_DAYS
+        )
     to_encode = {"exp": expire, "sub": str(subject), "type": "refresh"}
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
+    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
+    return encoded_jwt
 
 
 def verify_refresh_token(token: str) -> Optional[str]:
@@ -50,9 +55,11 @@ def verify_refresh_token(token: str) -> Optional[str]:
         payload = jwt.decode(
             token, settings.SECRET_KEY, algorithms=["HS256"]
         )
-        if payload.get("type") != "refresh":
+        token_type = payload.get("type")
+        if token_type != "refresh":
             return None
-        return payload.get("sub")
+        subject = payload.get("sub")
+        return subject
     except jwt.PyJWTError:
         return None
 
@@ -69,27 +76,91 @@ def hash_otp(otp_code: str) -> str:
     return hashlib.sha256(otp_code.encode("utf-8")).hexdigest()
 
 
-def verify_google_id_token(id_token_str: str, client_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Verify Google ID token server-side using Google's OAuth2 SDK."""
+def verify_google_id_token(
+    id_token_str: str,
+    client_id: Optional[str] = None,
+    additional_client_ids: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Verify Google ID token server-side with strict audience, issuer, and claim validation.
+    
+    Strictly requires matching a trusted Google OAuth Client ID audience (aud),
+    a valid Google issuer (iss), non-empty sub and email, and verified email status.
+    Removes insecure fallback that previously permitted arbitrary client audience tokens.
+    """
+    if not id_token_str or not isinstance(id_token_str, str) or not id_token_str.strip():
+        return None
+
+    # Collect all configured trusted Google OAuth Client IDs
+    trusted_audiences = set()
+
+    def _is_valid_id(cid: Optional[str]) -> bool:
+        return bool(cid and isinstance(cid, str) and cid.strip() and not cid.strip().startswith("YOUR_GOOGLE"))
+
+    if _is_valid_id(client_id):
+        trusted_audiences.add(client_id.strip())
+    if _is_valid_id(settings.GOOGLE_CLIENT_ID):
+        trusted_audiences.add(settings.GOOGLE_CLIENT_ID.strip())
+    if hasattr(settings, "GOOGLE_CLIENT_IDS") and settings.GOOGLE_CLIENT_IDS:
+        for cid in settings.GOOGLE_CLIENT_IDS:
+            if _is_valid_id(cid):
+                trusted_audiences.add(cid.strip())
+    if additional_client_ids:
+        for cid in additional_client_ids:
+            if _is_valid_id(cid):
+                trusted_audiences.add(cid.strip())
+
     try:
         request = google_requests.Request()
-        audience = (client_id if client_id and not client_id.startswith("YOUR_GOOGLE") else None) or (
-            settings.GOOGLE_CLIENT_ID if settings.GOOGLE_CLIENT_ID and not settings.GOOGLE_CLIENT_ID.startswith("YOUR_GOOGLE") else None
-        )
-        
-        try:
-            id_info = google_id_token.verify_oauth2_token(
-                id_token_str, request, audience=audience
-            )
-        except ValueError:
-            # Fallback verification without strict audience match for cross-client OAuth tokens
-            id_info = google_id_token.verify_oauth2_token(
-                id_token_str, request
-            )
 
-        if id_info and id_info.get("iss") in ["accounts.google.com", "https://accounts.google.com"]:
-            return id_info
-        return None
+        # If exactly one audience is configured, pass it directly to verify_oauth2_token
+        # Otherwise verify claims after token signature verification
+        primary_aud = list(trusted_audiences)[0] if len(trusted_audiences) == 1 else None
+
+        id_info = google_id_token.verify_oauth2_token(
+            id_token_str, request, audience=primary_aud
+        )
+
+        if not id_info or not isinstance(id_info, dict):
+            return None
+
+        # 1. Issuer Validation
+        issuer = id_info.get("iss")
+        if issuer not in ["accounts.google.com", "https://accounts.google.com"]:
+            import logging
+            logging.getLogger("app.core.security").warning(f"Google ID Token rejected: untrusted issuer '{issuer}'")
+            return None
+
+        # 2. Strict Audience Validation (NO FALLBACK)
+        aud = id_info.get("aud")
+        if not aud:
+            import logging
+            logging.getLogger("app.core.security").warning("Google ID Token rejected: missing 'aud' claim")
+            return None
+
+        if trusted_audiences:
+            if aud not in trusted_audiences:
+                import logging
+                logging.getLogger("app.core.security").warning(
+                    f"Google ID Token rejected: audience mismatch (aud '{aud}' not in trusted audiences {trusted_audiences})"
+                )
+                return None
+
+        # 3. Token Claims & Email Verification
+        sub = id_info.get("sub")
+        email = id_info.get("email")
+        email_verified = id_info.get("email_verified")
+
+        if not sub or not email or not isinstance(email, str) or not email.strip():
+            import logging
+            logging.getLogger("app.core.security").warning("Google ID Token rejected: missing required sub or email claims")
+            return None
+
+        if email_verified is False or str(email_verified).lower() == "false":
+            import logging
+            logging.getLogger("app.core.security").warning(f"Google ID Token rejected: email '{email}' is unverified")
+            return None
+
+        return id_info
     except Exception as e:
         import logging
         logging.getLogger("app.core.security").error(f"Google ID Token verification failed: {e}")

@@ -26,12 +26,17 @@ async def get_optional_current_user(
         payload = jwt.decode(
             auth.credentials, settings.SECRET_KEY, algorithms=["HS256"]
         )
+        if payload.get("type") != "access":
+            return None
         token_data = TokenPayload(**payload)
         if token_data.sub is None:
             return None
         user_id = uuid.UUID(token_data.sub)
         result = await db.execute(select(User).where(User.id == user_id))
-        return result.scalar_one_or_none()
+        user = result.scalar_one_or_none()
+        if not user or not user.is_active:
+            return None
+        return user
     except Exception:
         return None
 
@@ -53,6 +58,12 @@ async def get_current_user(
         payload = jwt.decode(
             token, settings.SECRET_KEY, algorithms=["HS256"]
         )
+        if payload.get("type") != "access":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token type. Access token required.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         token_data = TokenPayload(**payload)
         if token_data.sub is None:
             raise HTTPException(
@@ -91,7 +102,7 @@ async def get_current_active_user(
 ) -> User:
     if not current_user.is_active:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Inactive user"
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="User account is inactive or disabled."
         )
     return current_user
 

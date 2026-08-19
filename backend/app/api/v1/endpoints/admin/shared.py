@@ -26,21 +26,14 @@ def mask_secret(val: Optional[str]) -> Optional[str]:
 
 
 def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
+    """Build a masked AppConfigResponse from the database-backed AppConfig row.
+
+    SECURITY: Secrets are sourced directly from ``settings`` (pydantic-settings,
+    which already reads .env at startup with correct precedence).  The previous
+    ``dotenv_values(".env")`` direct filesystem read was CWD-fragile and
+    redundant — removed as part of Task 11 security hardening.
+    """
     from app.core.config import settings
-    from dotenv import dotenv_values
-
-    env_vals = dotenv_values(".env")
-
-    effective_gemini = env_vals.get("GEMINI_API_KEY") or settings.GEMINI_API_KEY
-    effective_openai = env_vals.get("OPENAI_API_KEY") or settings.OPENAI_API_KEY
-    effective_deepseek = env_vals.get("DEEPSEEK_API_KEY") or settings.DEEPSEEK_API_KEY
-    effective_openrouter = env_vals.get("OPENROUTER_API_KEY") or settings.OPENROUTER_API_KEY
-
-    effective_smtp_pass = env_vals.get("SMTP_PASSWORD") or settings.SMTP_PASSWORD
-    effective_google = env_vals.get("GOOGLE_CLIENT_ID") or settings.GOOGLE_CLIENT_ID
-    effective_cloud_name = env_vals.get("CLOUDINARY_CLOUD_NAME") or settings.CLOUDINARY_CLOUD_NAME
-    effective_cdn_key = env_vals.get("CLOUDINARY_API_KEY") or settings.CLOUDINARY_API_KEY
-    effective_cdn_secret = env_vals.get("CLOUDINARY_API_SECRET") or settings.CLOUDINARY_API_SECRET
 
     return AppConfigResponse(
         id=config.id,
@@ -52,27 +45,30 @@ def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
         maintenance_mode=config.maintenance_mode,
         ai_generation_enabled=config.ai_generation_enabled,
         global_daily_ai_limit=config.global_daily_ai_limit,
-        gemini_api_key=mask_secret(effective_gemini),
-        openai_api_key=mask_secret(effective_openai),
-        deepseek_api_key=mask_secret(effective_deepseek),
-        openrouter_api_key=mask_secret(effective_openrouter),
-        cloudinary_cloud_name=effective_cloud_name,
-        cloudinary_api_key=effective_cdn_key,
-        cloudinary_api_secret=mask_secret(effective_cdn_secret),
-        google_client_id=effective_google,
-        smtp_host=env_vals.get("SMTP_HOST") or settings.SMTP_HOST,
-        smtp_port=int(env_vals.get("SMTP_PORT") or settings.SMTP_PORT or 587),
-        smtp_user=env_vals.get("SMTP_USER") or settings.SMTP_USER,
-        smtp_password=mask_secret(effective_smtp_pass),
-        smtp_from_email=env_vals.get("EMAILS_FROM_EMAIL") or settings.EMAILS_FROM_EMAIL,
+        # Provider API keys — mask via settings (never raw)
+        gemini_api_key=mask_secret(settings.GEMINI_API_KEY),
+        openai_api_key=mask_secret(settings.OPENAI_API_KEY),
+        deepseek_api_key=mask_secret(settings.DEEPSEEK_API_KEY),
+        openrouter_api_key=mask_secret(settings.OPENROUTER_API_KEY),
+        # Cloudinary — public fields pass through; secret masked
+        cloudinary_cloud_name=settings.CLOUDINARY_CLOUD_NAME or None,
+        cloudinary_api_key=settings.CLOUDINARY_API_KEY or None,
+        cloudinary_api_secret=mask_secret(settings.CLOUDINARY_API_SECRET),
+        # Google OAuth — public client ID passes through (not a secret)
+        google_client_id=settings.GOOGLE_CLIENT_ID or None,
+        # SMTP — host/port/user are safe metadata; password masked
+        smtp_host=settings.SMTP_HOST or None,
+        smtp_port=settings.SMTP_PORT or None,
+        smtp_user=settings.SMTP_USER or None,
+        smtp_password=mask_secret(settings.SMTP_PASSWORD),
+        smtp_from_email=settings.EMAILS_FROM_EMAIL or None,
+        # Model routing — from DB (admin-configurable)
         free_user_provider=config.free_user_provider,
         free_user_model=config.free_user_model,
         vip_user_provider=config.vip_user_provider,
         vip_user_model=config.vip_user_model,
         updated_at=config.updated_at,
     )
-
-
 
 
 # ── Request / Response Pydantic models ────────────────────────────────────────
@@ -97,7 +93,9 @@ class AdminUserResponse(BaseModel):
     is_superuser: bool
     is_verified: bool
     is_premium: bool = False
-    google_id: str | None = None
+    # Task 11 Fix 3: raw google_id (OAuth sub-claim PII) replaced with safe boolean.
+    # Admin UI only needs to know whether Google SSO is linked, not the raw identifier.
+    has_google_account: bool = False
     total_tokens_used: int = 0
     total_conversations: int = 0
     created_at: Any

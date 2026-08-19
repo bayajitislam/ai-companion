@@ -4,18 +4,23 @@ from datetime import datetime, timezone
 from typing import Optional
 import jwt
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_db
+from app.api.deps import get_db, get_system_config
+from app.core.character_access import CharacterAccessPolicy
 from app.core.config import settings
+from app.core.quota import check_global_ai_capacity
 from app.models.character import Character
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.user import User
 from app.schemas.token import TokenPayload
-from app.services.gemini import generate_companion_response_stream
+from app.services.ai_gateway import (
+    calculate_ai_cost,
+    generate_companion_ai_response_stream,
+)
 
 router = APIRouter()
 
@@ -25,12 +30,17 @@ async def get_ws_user(token: Optional[str], db: AsyncSession) -> Optional[User]:
         return None
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+        if payload.get("type") != "access":
+            return None
         token_data = TokenPayload(**payload)
         if token_data.sub is None:
             return None
         user_id = uuid.UUID(token_data.sub)
         result = await db.execute(select(User).where(User.id == user_id))
-        return result.scalar_one_or_none()
+        user = result.scalar_one_or_none()
+        if not user or not user.is_active:
+            return None
+        return user
     except Exception:
         return None
 
@@ -51,6 +61,12 @@ async def websocket_chat_endpoint(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
+    config = await get_system_config(db)
+    if not config.ai_generation_enabled:
+        await websocket.send_json({"type": "error", "message": "AI generation is temporarily paused by system admin."})
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     # Fetch conversation & character
     result = await db.execute(
         select(Conversation)
@@ -60,6 +76,13 @@ async def websocket_chat_endpoint(
     conv = result.scalar_one_or_none()
     if not conv or not conv.character:
         await websocket.send_json({"type": "error", "message": "Conversation not found"})
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    # Enforce Server-Side Character Access Policy on WebSocket connection
+    eval_res = CharacterAccessPolicy.evaluate(conv.character, user=user)
+    if not eval_res["allowed"]:
+        await websocket.send_json({"type": "error", "message": eval_res["reason"]})
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
@@ -75,6 +98,46 @@ async def websocket_chat_endpoint(
             user_text = payload.get("content", "").strip()
             if not user_text:
                 continue
+
+            if len(user_text) > 2000:
+                await websocket.send_json(
+                    {"type": "error", "message": "Message content exceeds maximum length of 2000 characters."}
+                )
+                continue
+
+            if await check_global_ai_capacity(db, config):
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "message": "Global daily AI capacity limit reached. Please try again tomorrow.",
+                    }
+                )
+                continue
+
+            # Check Authenticated Free User Daily Quota
+            if not user.is_premium and not user.is_superuser:
+                now_utc = datetime.now(timezone.utc)
+                start_of_day = datetime(now_utc.year, now_utc.month, now_utc.day, tzinfo=timezone.utc)
+                daily_count = (
+                    await db.execute(
+                        select(func.count(Message.id))
+                        .join(Conversation, Message.conversation_id == Conversation.id)
+                        .where(
+                            Conversation.user_id == user.id,
+                            Message.sender == "user",
+                            Message.created_at >= start_of_day,
+                        )
+                    )
+                ).scalar() or 0
+
+                if daily_count >= config.max_daily_free_messages:
+                    await websocket.send_json(
+                        {
+                            "type": "error",
+                            "message": f"Daily free AI message limit reached ({config.max_daily_free_messages}/{config.max_daily_free_messages}). Upgrade to VIP.",
+                        }
+                    )
+                    continue
 
             # 1. Save user message
             user_msg = Message(
@@ -98,26 +161,45 @@ async def websocket_chat_endpoint(
                 for m in past_messages[:-1]
             ]
 
-            # 3. Stream Gemini response chunks token-by-token over WebSocket
+            # Route AI Provider and Model based on user tier (VIP Premium vs Free)
+            if user.is_premium:
+                provider = config.vip_user_provider or "gemini"
+                model_name = config.vip_user_model or "gemini-2.5-flash"
+            else:
+                provider = config.free_user_provider or "gemini"
+                model_name = config.free_user_model or "gemini-2.5-flash"
+
+            # 3. Stream AI response chunks token-by-token over WebSocket
             full_chunks = []
-            async for chunk in generate_companion_response_stream(
+            async for chunk in generate_companion_ai_response_stream(
+                provider=provider,
+                model_name=model_name,
                 system_prompt=conv.character.system_prompt,
                 character_name=conv.character.name,
                 message_history=message_history,
                 user_message=user_text,
+                memory_summary=conv.summary,
+                config=config,
             ):
                 full_chunks.append(chunk)
                 await websocket.send_json({"type": "chunk", "content": chunk})
 
             full_response = "".join(full_chunks)
-            estimated_tokens = (len(user_text) + len(full_response)) // 4
+            in_tokens = (len(user_text) + len(conv.character.system_prompt)) // 4
+            out_tokens = len(full_response) // 4
+            tot_tokens = in_tokens + out_tokens
+            cost = calculate_ai_cost(model_name, in_tokens, out_tokens)
 
             # 4. Save assistant response
             assistant_msg = Message(
                 conversation_id=conv.id,
                 sender="assistant",
                 content=full_response,
-                tokens_used=estimated_tokens,
+                tokens_used=tot_tokens,
+                input_tokens=in_tokens,
+                output_tokens=out_tokens,
+                model_used=model_name,
+                cost_usd=cost,
             )
             db.add(assistant_msg)
             conv.updated_at = datetime.now(timezone.utc)
@@ -129,7 +211,7 @@ async def websocket_chat_endpoint(
                     "type": "done",
                     "message_id": str(assistant_msg.id),
                     "full_content": full_response,
-                    "tokens_used": estimated_tokens,
+                    "tokens_used": tot_tokens,
                 }
             )
 

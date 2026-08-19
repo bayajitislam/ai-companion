@@ -59,6 +59,12 @@ async def create_character(
     current_user: User = Depends(get_current_active_user),
 ) -> Any:
     """Create a new custom character for the authenticated user."""
+    # Non-superusers cannot set is_featured or assign GUEST_ALLOWED access_level
+    is_featured = char_in.is_featured if current_user.is_superuser else False
+    access_level = char_in.access_level
+    if not current_user.is_superuser and access_level == "GUEST_ALLOWED":
+        access_level = "FREE"
+
     db_char = Character(
         name=char_in.name,
         title=char_in.title,
@@ -67,8 +73,8 @@ async def create_character(
         greeting=char_in.greeting,
         avatar_url=char_in.avatar_url,
         is_public=char_in.is_public,
-        access_level=char_in.access_level,
-        is_featured=char_in.is_featured,
+        access_level=access_level,
+        is_featured=is_featured,
         is_active=char_in.is_active,
         creator_id=current_user.id,
     )
@@ -134,6 +140,13 @@ async def update_character(
         )
 
     update_data = char_in.model_dump(exclude_unset=True)
+
+    # Non-superusers cannot set is_featured or assign GUEST_ALLOWED access_level
+    if not current_user.is_superuser:
+        update_data.pop("is_featured", None)
+        if update_data.get("access_level") == "GUEST_ALLOWED":
+            update_data.pop("access_level", None)
+
     for field, value in update_data.items():
         setattr(character, field, value)
 

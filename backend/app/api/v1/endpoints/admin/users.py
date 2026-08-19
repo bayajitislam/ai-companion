@@ -126,7 +126,8 @@ async def list_all_users(
             "is_superuser": u.is_superuser,
             "is_verified": u.is_verified,
             "is_premium": u.is_premium,
-            "google_id": u.google_id,
+            # Task 11 Fix 3: raw google_id replaced with safe boolean
+            "has_google_account": u.google_id is not None,
             "total_tokens_used": token_map.get(u.id, 0),
             "total_conversations": conv_map.get(u.id, 0),
             "created_at": u.created_at,
@@ -209,6 +210,25 @@ async def update_user_superuser_status(
     target_user = result.scalar_one_or_none()
     if not target_user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User account not found.")
+
+    # Task 11 Fix 4: Prevent last-superuser demotion platform-wide.
+    # If we are removing superuser status, verify at least one other active superuser
+    # will remain so the platform cannot be permanently locked out of admin access.
+    if not body.is_superuser and target_user.is_superuser:
+        remaining_superusers = (
+            await db.execute(
+                select(func.count(User.id)).where(
+                    User.is_superuser == True,  # noqa: E712
+                    User.id != user_id,
+                )
+            )
+        ).scalar() or 0
+        if remaining_superusers == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot demote the last remaining superuser account. "
+                       "Promote another user to superuser first.",
+            )
 
     target_user.is_superuser = body.is_superuser
     await db.commit()

@@ -191,7 +191,8 @@ export interface AdminUser {
   is_superuser: boolean;
   is_verified: boolean;
   is_premium: boolean;
-  google_id?: string;
+  // Task 11 Fix 3: raw google_id PII replaced with safe boolean on the backend.
+  has_google_account: boolean;
   total_tokens_used: number;
   total_conversations: number;
   created_at: string;

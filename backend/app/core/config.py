@@ -1,6 +1,6 @@
 from typing import Any, List, Union
 
-from pydantic import AnyHttpUrl, EmailStr, field_validator
+from pydantic import AnyHttpUrl, EmailStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,7 +47,6 @@ class Settings(BaseSettings):
             return v
         return f"postgresql+asyncpg://{user}:{password}@{server}:{port}/{db}"
 
-
     # JWT Security
     SECRET_KEY: str = "87a0f7c2d5e4b1a3c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f8a0b2"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
@@ -59,6 +58,7 @@ class Settings(BaseSettings):
 
     # Google Auth
     GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_IDS: List[str] = []
 
     # Email & Spaceship SMTP
     SMTP_HOST: str = "mail.spaceship.com"
@@ -82,6 +82,49 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", case_sensitive=True, extra="ignore"
     )
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        # Synchronize DATABASE_URL if it was defaulted with a fallback password
+        if not self.DATABASE_URL or ":change_me@" in self.DATABASE_URL:
+            self.DATABASE_URL = f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+
+        env = (self.ENVIRONMENT or "").strip().lower()
+        if env in ["production", "prod"]:
+            insecure_secret_keys = {
+                "87a0f7c2d5e4b1a3c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f8a0b2",
+                "secret",
+                "change_me",
+                "YOUR_SUPER_SECRET_KEY_CHANGE_THIS_IN_PRODUCTION",
+            }
+            sec_key = (self.SECRET_KEY or "").strip()
+            if not sec_key or sec_key in insecure_secret_keys or len(sec_key) < 32:
+                raise ValueError(
+                    "PRODUCTION ERROR: A strong, unique SECRET_KEY (minimum 32 characters) must be explicitly configured in environment variables for production mode."
+                )
+
+            insecure_db_passwords = {"change_me", "password", "postgres", "123456", "admin"}
+            db_pass = (self.POSTGRES_PASSWORD or "").strip()
+            if not db_pass or db_pass in insecure_db_passwords:
+                raise ValueError(
+                    "PRODUCTION ERROR: A secure POSTGRES_PASSWORD must be explicitly configured in environment variables for production mode."
+                )
+
+            if self.DATABASE_URL and "@" in self.DATABASE_URL:
+                for bad_pass in insecure_db_passwords:
+                    if f":{bad_pass}@" in self.DATABASE_URL:
+                        raise ValueError(
+                            "PRODUCTION ERROR: DATABASE_URL contains an insecure default password in production mode."
+                        )
+
+            insecure_superuser_passwords = {"AdminPassword123!", "admin", "password", "change_me", "123456"}
+            superuser_pass = (self.FIRST_SUPERUSER_PASSWORD or "").strip()
+            if not superuser_pass or superuser_pass in insecure_superuser_passwords:
+                raise ValueError(
+                    "PRODUCTION ERROR: A secure FIRST_SUPERUSER_PASSWORD must be explicitly configured in environment variables for production mode."
+                )
+
+        return self
 
 
 

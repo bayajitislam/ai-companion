@@ -126,17 +126,20 @@ GRANT ALL PRIVILEGES ON DATABASE ai_companion TO ai_companion;
 ```
 
 ### 3. Deploy FastAPI Backend with Systemd
-#### A. Environment File (`/var/www/luma/backend/.env`)
+#### A. Environment File (`/var/www/lashara/backend/.env`)
 ```ini
 ENVIRONMENT=production
-PROJECT_NAME="Luma AI Companion"
-DATABASE_URL=postgresql+asyncpg://ai_companion:SuperSecureDbPassword2026!@localhost:5432/ai_companion
+PROJECT_NAME="Lashara AI Companion"
+DATABASE_URL=postgresql+asyncpg://ai_companion:YourSuperSecureDbPassword2026!@localhost:5432/ai_companion
+POSTGRES_PASSWORD=YourSuperSecureDbPassword2026!
 SECRET_KEY=98f1e2d3c4b5a67890123456789abcdef0123456789abcdef0123456789abcdef
 FIRST_SUPERUSER_EMAIL=admin@yourdomain.com
 FIRST_SUPERUSER_PASSWORD=YourSuperSecureAdminPassword2026!
 TRUSTED_PROXIES=["127.0.0.1", "::1"]
 TRUST_ALL_PROXIES=false
 ```
+
+> ⚠️ **Fail-Fast Production Validation**: In production mode (`ENVIRONMENT=production`), the backend validator (`validate_production_secrets`) will fail fast on startup if `SECRET_KEY`, `POSTGRES_PASSWORD`, `DATABASE_URL`, or `FIRST_SUPERUSER_PASSWORD` contain insecure defaults or unsupplied keys.
 
 #### B. Run Migrations & Initialize Superuser
 ```bash
@@ -265,3 +268,43 @@ sudo certbot --nginx -d api.yourdomain.com -d admin.yourdomain.com
 - [x] **Secret Keys Rotated**: Unique `SECRET_KEY` and PostgreSQL password generated.
 - [x] **Trusted Proxy Header Validation**: `TRUSTED_PROXIES` set to `["127.0.0.1", "::1"]` in `.env` to prevent header spoofing.
 - [x] **Automated Database Backup Cron**: Cron job configured running `python scripts/verify_backup.py` daily.
+
+---
+
+## 💾 Production Operations & Disaster Recovery
+
+### 1. Creating a Database Backup
+To create a production-safe PostgreSQL database dump:
+```bash
+python scripts/backup_db.py /path/to/backup.sql
+```
+This script validates connectivity, exports all public tables (users, characters, conversations, messages, app_configs, guest_sessions, analytics_events, audit_logs, system_error_logs, banned_ips), and exits with status 0 on success or status 1 on failure.
+
+### 2. Backup Restore Verification
+To verify backup integrity without touching the production database:
+```bash
+python scripts/verify_backup.py
+```
+This script creates a temporary isolated test database, restores the backup dump, verifies alembic version and required tables, performs integrity checks, and drops the temporary database upon completion. Reports `BACKUP VERIFIED` on success.
+
+### 3. Database Migration Status Verification
+To verify that the database schema matches the latest Alembic head revision:
+```bash
+python scripts/verify_migrations.py
+```
+Reports `MIGRATION STATUS: VERIFIED (UP-TO-DATE)` when head matches database state.
+
+### 4. Health Probes & Monitoring
+- **Liveness Probe**: `GET /api/v1/health/liveness` (or `/api/v1/health`)
+  Returns HTTP 200 `{"status": "ok", "environment": "production"}` when the FastAPI container process is running.
+- **Readiness Probe**: `GET /api/v1/health/readiness`
+  Verifies PostgreSQL connection (`SELECT 1`), AI Gateway configuration state, and SMTP configuration without executing paid AI provider calls. Returns HTTP 200 when ready, or HTTP 503 when the database is unavailable.
+
+### 5. Disaster Recovery Runbook
+1. **PostgreSQL Connection Failure**:
+   - Check container status: `docker compose ps` / `systemctl status postgresql`
+   - Inspect backend telemetry logs for `database_connection_error`
+   - Health readiness probe will return HTTP 503 while preserving secret masks
+2. **Emergency AI Kill Switch Activation**:
+   - If AI providers fail or cost spikes occur, toggle `ai_generation_enabled = false` via Admin console (`/api/v1/admin/config`)
+   - Immediately blocks all REST, SSE, WebSocket, and Guest chat AI generation with HTTP 503 `"AI generation is temporarily paused by system admin."`

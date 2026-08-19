@@ -2,7 +2,7 @@
 import uuid
 from typing import Any, List
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user, get_db
@@ -155,6 +155,12 @@ async def delete_system_error_log(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Error log record not found.")
     await db.delete(err_obj)
     await db.commit()
+    # Task 11 Fix 5: Audit-log deletion so erasing telemetry is itself traceable.
+    await log_admin_action(
+        db=db, admin_user=admin_user, action="delete_error_log",
+        target_type="error_log", target_id=str(error_id),
+        details=f"Deleted error log record {error_id}",
+    )
     return {"message": "Error log record cleared."}
 
 
@@ -164,6 +170,16 @@ async def clear_all_system_error_logs(
     admin_user: User = Depends(get_current_admin_user),
 ) -> Any:
     """Clear all system telemetry crash logs."""
+    # Task 11 Fix 5: Count records before bulk deletion so the audit entry is meaningful.
+    count = (await db.execute(
+        select(func.count(SystemErrorLog.id))
+    )).scalar() or 0
     await db.execute(SystemErrorLog.__table__.delete())
     await db.commit()
+    # Audit-log the bulk clear so erasing all telemetry is itself traceable.
+    await log_admin_action(
+        db=db, admin_user=admin_user, action="clear_all_error_logs",
+        target_type="error_log", target_id="bulk",
+        details=f"Cleared all system error telemetry logs ({count} records deleted)",
+    )
     return {"message": "All error telemetry logs cleared."}

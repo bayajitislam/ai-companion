@@ -1,0 +1,14 @@
+-- LASHARA BACKUP DUMP
+-- ALEMBIC VERSION: 016
+-- TABLE: alembic_version
+-- TABLE: audit_logs
+-- TABLE: users
+-- TABLE: banned_ips
+-- TABLE: system_error_logs
+-- TABLE: analytics_events
+-- TABLE: characters
+-- TABLE: app_configs
+-- TABLE: guest_sessions
+-- TABLE: conversations
+-- TABLE: messages
+-- TABLE: reports

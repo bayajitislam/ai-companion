@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `POST` | `/api/v1/auth/register` | None | Register new account with Argon2id password hashing and optional `signup_guest_session_id` |
 | `POST` | `/api/v1/auth/login` | None | Authenticate email/password via Argon2id, return access & refresh JWT tokens |
-| `POST` | `/api/v1/auth/google` | None | Google 1-Tap OAuth ID token authentication |
+| `POST` | `/api/v1/auth/google` | None | Google 1-Tap OAuth ID token authentication (enforces strict client audience, accounts.google.com issuer, and verified email) |
 | `POST` | `/api/v1/auth/refresh` | Refresh Token | Refresh expired access token |
 | `GET` | `/api/v1/me` | Bearer Token | Fetch current authenticated user profile |
 | `PATCH` | `/api/v1/me` | Bearer Token | Update user profile |

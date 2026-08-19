@@ -263,7 +263,7 @@ export default function UserManagementPage() {
       u.is_premium ? "VIP" : "Standard",
       u.is_superuser ? "Admin" : "User",
       u.is_active ? "Active" : "Banned",
-      u.google_id ? "Google" : "Email",
+      u.has_google_account ? "Google" : "Email",
       u.total_tokens_used,
     ]);
     const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
@@ -460,7 +460,7 @@ export default function UserManagementPage() {
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          {u.google_id ? (
+                          {u.has_google_account ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-blue-500/20 text-blue-400 border border-blue-500/30">
                               Google OAuth
                             </span>

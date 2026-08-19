@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_active_user, get_db, get_system_config
+from app.core.character_access import CharacterAccessPolicy
+from app.core.quota import check_global_ai_capacity
 from app.models.character import Character
 from app.models.config import AppConfig
 from app.models.conversation import Conversation
@@ -50,6 +52,13 @@ async def create_conversation(
     if not character.is_public and character.creator_id != current_user.id and not current_user.is_superuser:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
+        )
+
+    eval_res = CharacterAccessPolicy.evaluate(character, user=current_user)
+    if not eval_res["allowed"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=eval_res["reason"],
         )
 
     existing_result = await db.execute(
@@ -172,6 +181,13 @@ async def send_message(
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
         )
 
+    eval_res = CharacterAccessPolicy.evaluate(conv.character, user=current_user)
+    if not eval_res["allowed"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=eval_res["reason"],
+        )
+
     config = await get_system_config(db)
 
     # 1. AI Emergency Kill Switch Check
@@ -179,6 +195,13 @@ async def send_message(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI generation is temporarily paused by system admin.",
+        )
+
+    # 1b. Global Platform Daily AI Capacity Limit Check
+    if await check_global_ai_capacity(db, config):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Global daily AI capacity limit reached. Please try again tomorrow.",
         )
 
     # 2. Idempotency Check (Mobile Retry Guard)
@@ -209,6 +232,32 @@ async def send_message(
 
             if existing_assistant_msg:
                 return existing_assistant_msg
+
+    # 3. Authenticated Free User Daily Quota Check
+    if not current_user.is_premium and not current_user.is_superuser:
+        # Atomic lock on User row to prevent concurrent request quota bypass
+        await db.execute(
+            select(User).where(User.id == current_user.id).with_for_update()
+        )
+        now_utc = datetime.now(timezone.utc)
+        start_of_day = datetime(now_utc.year, now_utc.month, now_utc.day, tzinfo=timezone.utc)
+        daily_count = (
+            await db.execute(
+                select(func.count(Message.id))
+                .join(Conversation, Message.conversation_id == Conversation.id)
+                .where(
+                    Conversation.user_id == current_user.id,
+                    Message.sender == "user",
+                    Message.created_at >= start_of_day,
+                )
+            )
+        ).scalar() or 0
+
+        if daily_count >= config.max_daily_free_messages:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=f"Daily free AI message limit reached ({config.max_daily_free_messages}/{config.max_daily_free_messages}). Upgrade to VIP or try again tomorrow.",
+            )
 
     user_msg = Message(
         conversation_id=conv.id,
@@ -247,6 +296,7 @@ async def send_message(
             system_prompt=conv.character.system_prompt,
             existing_summary=conv.summary,
             messages_to_summarize=raw_msgs,
+            config=config,
         )
         await db.commit()
 
@@ -323,6 +373,13 @@ async def send_message_stream(
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
         )
 
+    eval_res = CharacterAccessPolicy.evaluate(conv.character, user=current_user)
+    if not eval_res["allowed"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=eval_res["reason"],
+        )
+
     config = await get_system_config(db)
 
     # 1. AI Emergency Kill Switch Check
@@ -330,6 +387,13 @@ async def send_message_stream(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI generation is temporarily paused by system admin.",
+        )
+
+    # 1b. Global Platform Daily AI Capacity Limit Check
+    if await check_global_ai_capacity(db, config):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Global daily AI capacity limit reached. Please try again tomorrow.",
         )
 
     # 2. Idempotency Check (Mobile Retry Guard)
@@ -367,6 +431,32 @@ async def send_message_stream(
 
                 return StreamingResponse(sse_idempotent_generator(), media_type="text/event-stream")
 
+    # 3. Authenticated Free User Daily Quota Check
+    if not current_user.is_premium and not current_user.is_superuser:
+        # Atomic lock on User row to prevent concurrent request quota bypass
+        await db.execute(
+            select(User).where(User.id == current_user.id).with_for_update()
+        )
+        now_utc = datetime.now(timezone.utc)
+        start_of_day = datetime(now_utc.year, now_utc.month, now_utc.day, tzinfo=timezone.utc)
+        daily_count = (
+            await db.execute(
+                select(func.count(Message.id))
+                .join(Conversation, Message.conversation_id == Conversation.id)
+                .where(
+                    Conversation.user_id == current_user.id,
+                    Message.sender == "user",
+                    Message.created_at >= start_of_day,
+                )
+            )
+        ).scalar() or 0
+
+        if daily_count >= config.max_daily_free_messages:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=f"Daily free AI message limit reached ({config.max_daily_free_messages}/{config.max_daily_free_messages}). Upgrade to VIP or try again tomorrow.",
+            )
+
     user_msg = Message(
         conversation_id=conv.id,
         sender="user",
@@ -403,6 +493,7 @@ async def send_message_stream(
             system_prompt=conv.character.system_prompt,
             existing_summary=conv.summary,
             messages_to_summarize=raw_msgs,
+            config=config,
         )
         await db.commit()
 

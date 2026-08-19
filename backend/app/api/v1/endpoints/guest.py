@@ -126,12 +126,21 @@ async def guest_chat(
             detail="AI generation service is temporarily paused by administrator.",
         )
 
+    from app.core.quota import check_global_ai_capacity
+    if app_config and await check_global_ai_capacity(db, app_config):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Global daily AI capacity limit reached. Please try again tomorrow.",
+        )
+
     guest_replies_limit = app_config.guest_ai_replies_limit if app_config else 1
 
-    # Hash guest token & find session
+    # Hash guest token & find session with DB row lock for atomic concurrency control
     token_hash = hash_guest_token(req.guest_token)
     session_result = await db.execute(
-        select(GuestSession).where(GuestSession.guest_token_hash == token_hash)
+        select(GuestSession)
+        .where(GuestSession.guest_token_hash == token_hash)
+        .with_for_update()
     )
     guest_session = session_result.scalar_one_or_none()
 
