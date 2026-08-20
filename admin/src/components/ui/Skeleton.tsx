@@ -1,9 +1,13 @@
 import React from "react";
+import { cn } from "@/lib/utils";
 
 export function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div
-      className={`animate-pulse rounded-xl bg-slate-200 dark:bg-zinc-800/80 ${className}`}
+      className={cn(
+        "animate-pulse rounded-xl bg-zinc-800",
+        className
+      )}
     />
   );
 }

@@ -4,10 +4,13 @@ import { useEffect, useState } from "react";
 import { api, Character } from "@/lib/api";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import Toast from "@/components/ui/Toast";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { EmptyState } from "@/components/ui/EmptyState";
 import {
-  Sparkles, Plus, Trash2, Globe, Lock, RefreshCw, Eye,
-  Tag, Image as ImageIcon, Check, X, Star,
-  Bot, Pencil, Upload, ExternalLink, MessageSquare, AlertTriangle, ShieldCheck, Heart
+  Sparkles, Plus, Trash2, RefreshCw, Eye,
+  Tag, X, Star, Bot, Pencil, MessageSquare, AlertTriangle,
 } from "lucide-react";
 
 const CATEGORIES = ["General", "Sci-Fi", "Philosophy", "Creative", "Anime", "Romance", "Life Coach"];
@@ -201,37 +204,35 @@ export default function CharactersPage() {
   });
 
   return (
-    <div className="space-y-6 w-full font-sans max-w-7xl mx-auto">
+    <div className="space-y-6 w-full max-w-7xl mx-auto">
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800/80 pb-5">
-        <div>
-          <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-indigo-400" />
-            <span>Waifu Character Directory</span>
-          </h1>
-          <p className="text-xs text-zinc-400 mt-1">
-            Create, edit, and configure system waifus and select the **Active Featured Guest Waifu**.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={fetchCharacters}
-            disabled={loading}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-zinc-200 text-xs font-medium transition-all"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-          <button
-            onClick={() => { resetForm(); setShowModal(true); }}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            New Character
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Waifu Characters"
+        description="Create, edit, and configure AI companions. Set the active Featured Guest Waifu for trial sessions."
+        eyebrow="Character Catalog"
+        icon={<Sparkles className="w-5 h-5" />}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={loading}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
+              onClick={fetchCharacters}
+            >
+              Refresh
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={() => { resetForm(); setShowModal(true); }}
+            >
+              New Character
+            </Button>
+          </>
+        }
+      />
 
       {/* Active Featured Guest Waifu Hero Card */}
       {activeFeaturedWaifu ? (
@@ -246,12 +247,8 @@ export default function CharactersPage() {
               </div>
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase tracking-wider">
-                    Featured Guest Waifu
-                  </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase">
-                    Guest Trial Active
-                  </span>
+                  <Badge variant="primary">Featured Guest Waifu</Badge>
+                  <Badge variant="success" dot>Guest Trial Active</Badge>
                 </div>
                 <h2 className="text-xl font-bold text-white tracking-tight">{activeFeaturedWaifu.name}</h2>
                 <p className="text-xs text-indigo-300 font-medium">{activeFeaturedWaifu.title}</p>
@@ -336,17 +333,21 @@ export default function CharactersPage() {
           ))}
         </div>
       ) : filteredCharacters.length === 0 ? (
-        <div className="py-16 text-center bg-[#121215] rounded-xl border border-[#27272a]">
-          <Bot className="w-10 h-10 text-zinc-600 mx-auto mb-2" />
-          <p className="text-white font-semibold text-sm">No characters found</p>
-          <p className="text-xs text-zinc-500 mt-1">Create a character to get started.</p>
-          <button
-            onClick={() => { resetForm(); setShowModal(true); }}
-            className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all"
-          >
-            <Plus className="w-4 h-4" /> Create Character
-          </button>
-        </div>
+        <EmptyState
+          icon={<Bot className="w-5 h-5" />}
+          title="No Characters Found"
+          description="No characters match your current filter. Try changing the category or visibility filter."
+          action={
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={() => { resetForm(); setShowModal(true); }}
+            >
+              Create Character
+            </Button>
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredCharacters.map((c) => (
@@ -360,12 +361,10 @@ export default function CharactersPage() {
                 <div className="flex items-start gap-3">
                   <AvatarDisplay url={c.avatar_url} name={c.name} size="lg" />
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="text-sm font-bold text-white truncate">{c.name}</h3>
                       {c.is_featured && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                          Featured
-                        </span>
+                        <Badge variant="primary">Featured</Badge>
                       )}
                     </div>
                     <p className="text-xs text-indigo-300 font-medium truncate">{c.title || "AI Companion"}</p>
@@ -481,114 +480,65 @@ export default function CharactersPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmitCharacter} className="space-y-4 text-xs font-sans">
+            <form onSubmit={handleSubmitCharacter} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-zinc-400 font-medium mb-1">Character Name</label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                    placeholder="e.g. Lashara"
-                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
-                  />
+                  <label className="admin-label">Character Name</label>
+                  <input type="text" value={name} onChange={(e) => setName(e.target.value)}
+                    required placeholder="e.g. Lashara" className="admin-input" />
                 </div>
                 <div>
-                  <label className="block text-zinc-400 font-medium mb-1">Category</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
-                  >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
+                  <label className="admin-label">Category</label>
+                  <select value={category} onChange={(e) => setCategory(e.target.value)}
+                    className="admin-input">
+                    {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-zinc-400 font-medium mb-1">Title / Tagline</label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  required
-                  placeholder="e.g. Your Playful Anime Girlfriend 💕"
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
-                />
+                <label className="admin-label">Title / Tagline</label>
+                <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
+                  required placeholder="e.g. Your Playful Anime Girlfriend 💕" className="admin-input" />
               </div>
 
               <div>
-                <label className="block text-zinc-400 font-medium mb-1">Short Description</label>
-                <input
-                  type="text"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Brief summary of character persona"
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
-                />
+                <label className="admin-label">Short Description</label>
+                <input type="text" value={description} onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Brief summary of character persona" className="admin-input" />
               </div>
 
               <div>
-                <label className="block text-zinc-400 font-medium mb-1">Greeting Message (First message sent to user)</label>
-                <textarea
-                  value={greeting}
-                  onChange={(e) => setGreeting(e.target.value)}
-                  rows={2}
-                  placeholder="e.g. Hey cutie~ I was waiting just for you!"
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
-                />
+                <label className="admin-label">Greeting Message</label>
+                <textarea value={greeting} onChange={(e) => setGreeting(e.target.value)}
+                  rows={2} placeholder="e.g. Hey cutie~ I was waiting just for you!"
+                  className="admin-input resize-none" />
               </div>
 
               <div>
-                <label className="block text-zinc-400 font-medium mb-1">System Prompt (AI Instructions)</label>
-                <textarea
-                  value={systemPrompt}
-                  onChange={(e) => setSystemPrompt(e.target.value)}
-                  required
-                  rows={4}
-                  placeholder="Detailed instructions defining tone, behavior, flirting style, and personality..."
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white font-mono focus:outline-none focus:border-indigo-500"
-                />
+                <label className="admin-label">System Prompt (AI Instructions)</label>
+                <textarea value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)}
+                  required rows={4}
+                  placeholder="Detailed instructions defining tone, behavior, and personality..."
+                  className="admin-input font-mono resize-none" />
               </div>
 
               <div>
-                <label className="block text-zinc-400 font-medium mb-1">Avatar Image URL (CDN / Direct URL)</label>
+                <label className="admin-label">Avatar Image URL</label>
                 <div className="flex items-center gap-2">
-                  <input
-                    type="url"
-                    value={avatarUrlInput}
-                    onChange={(e) => setAvatarUrlInput(e.target.value)}
-                    placeholder="https://..."
-                    className="flex-1 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:border-indigo-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={applyAvatarUrl}
-                    className="px-3 py-2 rounded-lg bg-zinc-800 text-white font-medium hover:bg-zinc-700"
-                  >
+                  <input type="url" value={avatarUrlInput} onChange={(e) => setAvatarUrlInput(e.target.value)}
+                    placeholder="https://..." className="admin-input flex-1" />
+                  <Button type="button" variant="secondary" size="sm" onClick={applyAvatarUrl}>
                     Apply
-                  </button>
+                  </Button>
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm disabled:opacity-50"
-                >
+              <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border)]">
+                <Button type="button" variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
+                <Button type="submit" variant="primary" loading={submitting}>
                   {submitting ? "Saving..." : editingChar ? "Update Character" : "Create Character"}
-                </button>
+                </Button>
               </div>
             </form>
           </div>

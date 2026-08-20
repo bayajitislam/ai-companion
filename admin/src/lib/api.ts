@@ -83,6 +83,7 @@ export interface EnvStatusItem {
   category: string;
   is_configured: boolean;
   description: string;
+  details?: string;
 }
 
 export interface AuditLog {

@@ -43,29 +43,33 @@ class Settings(BaseSettings):
 
         if isinstance(v, str) and v.strip():
             if server != "localhost" and "@localhost" in v:
-                return v.replace("@localhost", f"@{server}")
+                v = v.replace("@localhost", f"@{server}")
+            if v.startswith("postgres://"):
+                v = v.replace("postgres://", "postgresql+asyncpg://", 1)
+            elif v.startswith("postgresql://") and not v.startswith("postgresql+asyncpg://"):
+                v = v.replace("postgresql://", "postgresql+asyncpg://", 1)
             return v
         return f"postgresql+asyncpg://{user}:{password}@{server}:{port}/{db}"
 
     # JWT Security
-    SECRET_KEY: str = "87a0f7c2d5e4b1a3c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f8a0b2"
+    SECRET_KEY: str = ""
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
     # Admin Initial Superuser Credentials
-    FIRST_SUPERUSER_EMAIL: EmailStr = "realbayajitislam@gmail.com"
+    FIRST_SUPERUSER_EMAIL: EmailStr = "admin@example.com"
     FIRST_SUPERUSER_PASSWORD: str = "AdminPassword123!"
 
     # Google Auth
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_IDS: List[str] = []
 
-    # Email & Spaceship SMTP
-    SMTP_HOST: str = "mail.spaceship.com"
+    # Email SMTP Settings
+    SMTP_HOST: str = ""
     SMTP_PORT: int = 587
-    SMTP_USER: str = "contact@bayajitislam.com"
-    SMTP_PASSWORD: str = "YOUR_SPACESHIP_SMTP_PASSWORD_HERE"
-    EMAILS_FROM_EMAIL: str = "contact@bayajitislam.com"
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    EMAILS_FROM_EMAIL: str = ""
     EMAILS_FROM_NAME: str = "AI Companion Support"
 
     # Gemini & AI Providers
@@ -85,6 +89,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
+        # Generate a secure random secret key in development if none is set in .env
+        if not self.SECRET_KEY:
+            import secrets
+            self.SECRET_KEY = secrets.token_hex(32)
+
         # Synchronize DATABASE_URL if it was defaulted with a fallback password
         if not self.DATABASE_URL or ":change_me@" in self.DATABASE_URL:
             self.DATABASE_URL = f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"

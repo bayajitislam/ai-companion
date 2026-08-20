@@ -30,13 +30,14 @@ export default function ThemeToggle() {
   return (
     <button
       onClick={toggleTheme}
-      className="p-2.5 rounded-xl glass-panel text-slate-400 hover:text-white dark:hover:text-amber-300 transition-all shadow-sm border border-slate-700/50"
+      className="p-2 rounded-lg bg-zinc-900/60 border border-[var(--border)] text-zinc-500 hover:text-white transition-all"
       title={`Switch to ${theme === "dark" ? "Light" : "Dark"} Mode`}
+      aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
     >
       {theme === "dark" ? (
-        <Sun className="w-4 h-4 text-amber-400" />
+        <Sun className="w-3.5 h-3.5 text-amber-400" />
       ) : (
-        <Moon className="w-4 h-4 text-indigo-600" />
+        <Moon className="w-3.5 h-3.5 text-indigo-400" />
       )}
     </button>
   );

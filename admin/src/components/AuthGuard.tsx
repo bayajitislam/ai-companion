@@ -3,15 +3,16 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { Bot, Terminal, ShieldCheck } from "lucide-react";
+import { Bot, Loader2 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const router = useRouter();
+  const pathname   = usePathname();
+  const router     = useRouter();
   const [authorized, setAuthorized] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading,    setLoading]    = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
     if (pathname === "/login") {
@@ -38,7 +39,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
           setAuthorized(false);
           router.push("/login");
         }
-      } catch (err) {
+      } catch {
         localStorage.removeItem("admin_token");
         setAuthorized(false);
         router.push("/login");
@@ -50,20 +51,26 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     checkAuth();
   }, [pathname, router]);
 
-  // Login page gets full standalone screen without sidebar and top header bar
+  // Close mobile sidebar on route change
+  useEffect(() => {
+    setMobileSidebarOpen(false);
+  }, [pathname]);
+
+  // Login page: full-screen standalone
   if (pathname === "/login") {
     return <>{children}</>;
   }
 
+  // Auth loading state
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#09090B] flex flex-col items-center justify-center gap-4 text-zinc-400 font-mono relative z-20">
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-600 via-indigo-600 to-purple-600 flex items-center justify-center shadow-xl shadow-cyan-500/20 border border-cyan-400/30 animate-pulse">
+      <div className="min-h-screen bg-[var(--background)] flex flex-col items-center justify-center gap-4 relative z-20">
+        <div className="w-14 h-14 rounded-2xl bg-indigo-600 flex items-center justify-center shadow-xl shadow-indigo-500/20 border border-indigo-400/20">
           <Bot className="w-8 h-8 text-white" />
         </div>
-        <div className="flex items-center gap-2.5 text-xs font-bold text-cyan-400">
-          <Terminal className="w-4 h-4 text-cyan-400 animate-spin" />
-          <span>[VERIFYING_SUPERUSER_IAM_PRIVILEGES...]</span>
+        <div className="flex flex-col items-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+          <span className="text-xs text-zinc-500">Verifying admin credentials...</span>
         </div>
       </div>
     );
@@ -75,10 +82,13 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen relative z-10 w-full">
-      <Sidebar />
+      <Sidebar
+        mobileOpen={mobileSidebarOpen}
+        onMobileClose={() => setMobileSidebarOpen(false)}
+      />
       <div className="flex-1 flex flex-col min-w-0">
-        <Header />
-        <main className="flex-1 p-6 md:p-8 overflow-y-auto w-full">
+        <Header onMobileMenuOpen={() => setMobileSidebarOpen(true)} />
+        <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto w-full">
           {children}
         </main>
       </div>

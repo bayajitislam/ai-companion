@@ -83,4 +83,18 @@ async def send_otp_email(
     except Exception as e:
         logger.error(f"Failed to send email to {to_email}: {str(e)}")
         print(f"\n⚠️ [SMTP Error Fallback] To: {to_email} | OTP: {otp_code} | Error: {e}\n")
+        try:
+            from app.db.session import AsyncSessionLocal
+            from app.services.telemetry import log_system_error
+            async with AsyncSessionLocal() as session:
+                await log_system_error(
+                    db=session,
+                    error_type="smtp_delivery_error",
+                    severity="warning",
+                    source=f"SMTP ({smtp_host})",
+                    message=f"Failed to deliver email to {to_email}: {str(e)}",
+                    user_email=to_email,
+                )
+        except Exception:
+            pass
         return False

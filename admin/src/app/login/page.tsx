@@ -12,7 +12,9 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [googleClientId, setGoogleClientId] = useState<string | null>(
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "931299241646-2btvlb30ntqa6qe4aie4mhgcvop163ip.apps.googleusercontent.com"
+  );
 
   const verifyAndStoreSuperuserToken = async (token: string) => {
     localStorage.setItem("admin_token", token);
@@ -132,29 +134,43 @@ export default function LoginPage() {
     let isMounted = true;
 
     const initGoogleAuth = async () => {
+      const fallbackId = (
+        process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+        "931299241646-2btvlb30ntqa6qe4aie4mhgcvop163ip.apps.googleusercontent.com"
+      ).trim();
+
+      const loadGsiScript = (clientId: string) => {
+        if (!(window as any).google?.accounts?.id) {
+          const script = document.createElement("script");
+          script.src = "https://accounts.google.com/gsi/client";
+          script.async = true;
+          script.defer = true;
+          script.onload = () => {
+            if (isMounted) renderGoogleButton(clientId);
+          };
+          document.body.appendChild(script);
+        } else {
+          if (isMounted) renderGoogleButton(clientId);
+        }
+      };
+
+      // 1. Immediately initialize with available fallback client ID
+      if (fallbackId && fallbackId.includes(".apps.googleusercontent.com")) {
+        setGoogleClientId(fallbackId);
+        loadGsiScript(fallbackId);
+      }
+
+      // 2. Fetch live remote configuration from backend vault
       try {
         const res = await api.get("/config");
-        const rawClientId = res.data.google_client_id || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+        const rawClientId = res.data.google_client_id || fallbackId;
         const cleanId = rawClientId?.trim();
 
         if (cleanId && cleanId.includes(".apps.googleusercontent.com") && !cleanId.startsWith("YOUR_GOOGLE")) {
           if (isMounted) {
             setGoogleClientId(cleanId);
-            // Clear any stale OAuth config error banner once client ID is successfully loaded
             setError((prev) => (prev?.includes("OAUTH_CONFIG_NOTICE") ? null : prev));
-          }
-
-          if (!(window as any).google?.accounts?.id) {
-            const script = document.createElement("script");
-            script.src = "https://accounts.google.com/gsi/client";
-            script.async = true;
-            script.defer = true;
-            script.onload = () => {
-              if (isMounted) renderGoogleButton(cleanId);
-            };
-            document.body.appendChild(script);
-          } else {
-            if (isMounted) renderGoogleButton(cleanId);
+            loadGsiScript(cleanId);
           }
         }
       } catch (err) {

@@ -214,9 +214,8 @@ async def google_login(
     body: GoogleAuthRequest,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Authenticate or register user using Google ID Token sent from Flutter or Web client."""
     config = await get_system_config(db)
-    google_client_id = config.google_client_id if config and config.google_client_id else None
+    google_client_id = (config and config.google_client_id and config.google_client_id.strip()) or settings.GOOGLE_CLIENT_ID or None
 
     google_user = verify_google_id_token(body.id_token, google_client_id)
     if not google_user or "email" not in google_user:

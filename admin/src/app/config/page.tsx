@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { api, AppConfig, EnvStatusItem } from "@/lib/api";
 import Switch from "@/components/ui/Switch";
 import Toast from "@/components/ui/Toast";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
+import { LoadingState } from "@/components/ui/LoadingState";
 import {
   ShieldCheck,
   Cpu,
@@ -13,11 +16,10 @@ import {
   Zap,
   Smartphone,
   AlertCircle,
-  Terminal,
-  Activity,
   CheckCircle2,
   Lock,
   Sliders,
+  RefreshCw,
 } from "lucide-react";
 
 const PROVIDER_OPTIONS = [
@@ -123,34 +125,29 @@ export default function ConfigPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-24 text-zinc-400 gap-3 font-mono text-sm">
-        <Activity className="w-5 h-5 animate-spin text-cyan-500" />
-        Establishing secure vault connection...
-      </div>
-    );
+    return <LoadingState message="Loading system configuration..." />;
   }
 
   const isHardUpdateActive = minSupportedVersion !== "1.0.0" && minSupportedVersion === latestVersion;
 
   return (
-    <div className="space-y-8 w-full">
-      {/* Title Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-6">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-mono text-cyan-400 font-bold uppercase tracking-wider mb-1">
-            <Terminal className="w-4 h-4 text-cyan-500" />
-            <span>Cybersecurity Vault & Command Gateway</span>
-          </div>
-          <h1 className="text-3xl font-black tracking-tight text-white flex items-center gap-3">
-            <ShieldCheck className="w-8 h-8 text-cyan-400" />
-            Remote System Vault & Security Controls
-          </h1>
-          <p className="text-xs text-zinc-400 mt-1">
-            Manage operational parameters, AdMob frequency, app release version constraints, and monitor server environment status.
-          </p>
-        </div>
-      </div>
+    <div className="space-y-6 w-full">
+      <PageHeader
+        title="Remote Config & Security"
+        description="Manage operational parameters, AdMob frequency, app release version constraints, and monitor server environment status."
+        eyebrow="System Vault & Command Gateway"
+        icon={<ShieldCheck className="w-5 h-5" />}
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+            onClick={fetchConfig}
+          >
+            Refresh
+          </Button>
+        }
+      />
 
       <div className="space-y-6 w-full">
         {/* 1. SERVER ENVIRONMENT & SECURITY STATUS INSPECTOR */}
@@ -205,9 +202,11 @@ export default function ConfigPage() {
                 </div>
                 <div className="font-bold text-white text-sm font-mono">{item.name}</div>
                 <p className="text-xs text-zinc-400">{item.description}</p>
-                <div className="text-[11px] font-mono text-zinc-500 pt-2 border-t border-zinc-900/80 flex items-center justify-between">
+                <div className="text-[11px] font-mono text-zinc-500 pt-2 border-t border-zinc-900/80 flex items-center justify-between flex-wrap gap-1">
                   <span>KEY: <code className="text-zinc-300 font-bold">{item.key}</code></span>
-                  <span className="text-zinc-600">{item.is_configured ? ".env / Docker" : "Optional"}</span>
+                  <span className={item.details?.includes("Supabase") ? "text-emerald-400 font-semibold" : "text-zinc-400"}>
+                    {item.details || (item.is_configured ? ".env / Docker" : "Optional")}
+                  </span>
                 </div>
               </div>
             ))}
@@ -241,25 +240,25 @@ export default function ConfigPage() {
                   <CheckCircle2 className="w-3.5 h-3.5" /> [MODE: SOFT OPTIONAL UPDATE]
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() =>
-                  savePartialConfig(
-                    {
-                      min_supported_version: minSupportedVersion,
-                      latest_version: latestVersion,
-                      force_update_message: forceUpdateMessage,
-                      play_store_url: playStoreUrl,
-                    },
-                    "Version Control"
-                  )
-                }
-                disabled={savingSection === "Version Control"}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold font-mono transition-all shadow-lg shadow-cyan-600/20 border border-cyan-400/30"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {savingSection === "Version Control" ? "Committing..." : "Commit Version Control"}
-              </button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={savingSection === "Version Control"}
+              icon={<Save className="w-3.5 h-3.5" />}
+              onClick={() =>
+                savePartialConfig(
+                  {
+                    min_supported_version: minSupportedVersion,
+                    latest_version: latestVersion,
+                    force_update_message: forceUpdateMessage,
+                    play_store_url: playStoreUrl,
+                  },
+                  "Version Control"
+                )
+              }
+            >
+              {savingSection === "Version Control" ? "Saving..." : "Save Version Control"}
+            </Button>
             </div>
           </div>
 
@@ -327,8 +326,11 @@ export default function ConfigPage() {
               </div>
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              loading={savingSection === "Model Routing"}
+              icon={<Save className="w-3.5 h-3.5" />}
               onClick={() =>
                 savePartialConfig(
                   {
@@ -340,12 +342,9 @@ export default function ConfigPage() {
                   "Model Routing"
                 )
               }
-              disabled={savingSection === "Model Routing"}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold font-mono transition-all shadow-lg shadow-amber-600/20 border border-amber-400/30 self-end md:self-auto"
             >
-              <Save className="w-3.5 h-3.5" />
-              {savingSection === "Model Routing" ? "Committing..." : "Commit Model Routes"}
-            </button>
+              {savingSection === "Model Routing" ? "Saving..." : "Save Model Routes"}
+            </Button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -442,8 +441,11 @@ export default function ConfigPage() {
               </div>
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              loading={savingSection === "System Protection"}
+              icon={<Save className="w-3.5 h-3.5" />}
               onClick={() =>
                 savePartialConfig(
                   {
@@ -455,12 +457,9 @@ export default function ConfigPage() {
                   "System Protection"
                 )
               }
-              disabled={savingSection === "System Protection"}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold font-mono transition-all shadow-lg shadow-rose-600/20 border border-rose-400/30 self-end md:self-auto"
             >
-              <Save className="w-3.5 h-3.5" />
-              {savingSection === "System Protection" ? "Committing..." : "Commit Protection"}
-            </button>
+              {savingSection === "System Protection" ? "Saving..." : "Save Protection"}
+            </Button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -541,8 +540,11 @@ export default function ConfigPage() {
               </div>
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              loading={savingSection === "AdMob Monetization"}
+              icon={<Save className="w-3.5 h-3.5" />}
               onClick={() =>
                 savePartialConfig(
                   {
@@ -554,12 +556,9 @@ export default function ConfigPage() {
                   "AdMob Monetization"
                 )
               }
-              disabled={savingSection === "AdMob Monetization"}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold font-mono transition-all shadow-lg shadow-emerald-600/20 border border-emerald-400/30 self-end md:self-auto"
             >
-              <Save className="w-3.5 h-3.5" />
-              {savingSection === "AdMob Monetization" ? "Committing..." : "Commit AdMob Configuration"}
-            </button>
+              {savingSection === "AdMob Monetization" ? "Saving..." : "Save AdMob Config"}
+            </Button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

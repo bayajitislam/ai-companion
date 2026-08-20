@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { api, Character } from "@/lib/api";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Badge } from "@/components/ui/Badge";
 import {
   MessageSquareText,
   Send,
@@ -13,7 +15,6 @@ import {
   Globe,
   Lock,
   Trash2,
-  Terminal,
   Radio,
   RefreshCw,
   Activity,
@@ -306,66 +307,58 @@ export default function ChatStudioPage() {
   };
 
   return (
-    <div className="h-[calc(100vh-6rem)] flex flex-col space-y-4 w-full font-mono">
-      {/* Top Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-mono text-cyan-400 font-bold uppercase tracking-wider mb-1">
-            <Terminal className="w-4 h-4 text-cyan-500" />
-            <span>AI Model Real-Time Streaming Environment</span>
-          </div>
-          <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-3 font-sans">
-            <MessageSquareText className="w-7 h-7 text-cyan-400" />
-            AI Companion Chat Testing Studio
-          </h1>
-          <p className="text-xs text-zinc-400">
-            Real-time WebSocket token streaming & HTTP REST fallback. Test production AI companion responses.
-          </p>
-        </div>
+    <div className="h-[calc(100vh-6rem)] flex flex-col space-y-4 w-full">
 
-        <div className="flex items-center gap-3 font-mono">
-          {/* Protocol Switcher */}
-          <div className="p-1 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center gap-1">
-            <button
-              onClick={() => handleModeSwitch("websocket")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                chatMode === "websocket"
-                  ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-sm"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Radio className={`w-3.5 h-3.5 ${wsConnected ? "text-emerald-400 animate-pulse" : "text-zinc-500"}`} />
-              <span>WebSocket Stream</span>
-            </button>
-            <button
-              onClick={() => handleModeSwitch("rest")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                chatMode === "rest"
-                  ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 shadow-sm"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5 text-cyan-400" />
-              <span>REST API</span>
-            </button>
+      <PageHeader
+        title="AI Chat Sandbox"
+        description="Real-time WebSocket token streaming & HTTP REST fallback. Test production AI companion responses."
+        eyebrow="Chat Testing Studio"
+        icon={<MessageSquareText className="w-5 h-5" />}
+        actions={
+          <div className="flex items-center gap-2">
+            {/* Protocol Switcher */}
+            <div className="p-1 rounded-xl bg-zinc-900 border border-[var(--border)] flex items-center gap-1">
+              <button
+                onClick={() => handleModeSwitch("websocket")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                  chatMode === "websocket"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                <Radio className={`w-3.5 h-3.5 ${wsConnected ? "text-white animate-pulse" : ""}`} />
+                WebSocket
+              </button>
+              <button
+                onClick={() => handleModeSwitch("rest")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                  chatMode === "rest"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                REST API
+              </button>
+            </div>
+            {/* Session token counter */}
+            <Badge variant="info">
+              <Cpu className="w-3 h-3" />
+              {sessionTokens.toLocaleString()} tokens
+            </Badge>
           </div>
-
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-400">
-            <Cpu className="w-4 h-4 text-emerald-400" />
-            <span>Tokens: {sessionTokens.toLocaleString()}</span>
-          </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Main Studio Grid */}
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-6 min-h-0">
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-4 min-h-0">
         {/* Left Column: Character Selector Panel (4 cols) */}
-        <div className="md:col-span-4 p-4 rounded-2xl bg-[#0E0E12]/90 border border-zinc-800 flex flex-col space-y-3 min-h-0 shadow-xl font-mono">
-          <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-wider px-2">
-            Character Telemetry Rooms ({characters.length})
+        <div className="md:col-span-4 p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] flex flex-col space-y-3 min-h-0 shadow-sm">
+          <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider px-2">
+            Characters ({characters.length})
           </h2>
 
-          <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+          <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
             {loadingChars ? (
               <div className="text-xs text-zinc-500 p-4 text-center">Loading characters...</div>
             ) : (
@@ -375,16 +368,16 @@ export default function ChatStudioPage() {
                   <button
                     key={c.id}
                     onClick={() => openCharacterChatRoom(c)}
-                    className={`w-full p-3.5 rounded-xl text-left border transition-all flex items-start gap-3 ${
+                    className={`w-full p-3 rounded-xl text-left border transition-all flex items-start gap-3 ${
                       isSelected
-                        ? "bg-cyan-600/20 text-white border-cyan-500/50 shadow-lg shadow-cyan-600/10"
-                        : "bg-zinc-950/80 border-zinc-800 hover:border-zinc-700 text-zinc-300"
+                        ? "bg-indigo-500/12 text-white border-indigo-500/30 shadow-sm"
+                        : "bg-zinc-950/60 border-[var(--border)] hover:border-zinc-600 text-zinc-300"
                     }`}
                   >
                     <div
-                      className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center text-xs flex-shrink-0 border ${
+                      className={`w-9 h-9 rounded-xl font-bold flex items-center justify-center text-xs flex-shrink-0 border ${
                         isSelected
-                          ? "bg-cyan-500/20 text-cyan-300 border-cyan-400/40"
+                          ? "bg-indigo-500/20 text-indigo-300 border-indigo-400/30"
                           : "bg-zinc-900 text-zinc-400 border-zinc-800"
                       }`}
                     >
@@ -393,16 +386,14 @@ export default function ChatStudioPage() {
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs truncate text-white">{c.name}</span>
+                        <span className="font-semibold text-xs truncate text-white">{c.name}</span>
                         {c.is_public ? (
                           <Globe className="w-3 h-3 text-emerald-400" />
                         ) : (
-                          <Lock className="w-3 h-3 text-purple-400" />
+                          <Lock className="w-3 h-3 text-zinc-500" />
                         )}
                       </div>
-                      <span className="text-[11px] block truncate text-zinc-400">
-                        {c.title}
-                      </span>
+                      <span className="text-[11px] block truncate text-zinc-400">{c.title}</span>
                     </div>
                   </button>
                 );
@@ -412,7 +403,7 @@ export default function ChatStudioPage() {
         </div>
 
         {/* Right Column: Interactive Chat Room (8 cols) */}
-        <div className="md:col-span-8 p-6 rounded-2xl bg-[#0E0E12]/90 border border-zinc-800 flex flex-col min-h-0 shadow-xl relative overflow-hidden font-mono">
+        <div className="md:col-span-8 p-6 rounded-2xl bg-[var(--surface)] border border-[var(--border)] flex flex-col min-h-0 shadow-sm relative overflow-hidden">
           {/* Chat Header */}
           {selectedChar && (
             <div className="p-4 border-b border-zinc-800/80 bg-zinc-950/80 flex items-center justify-between rounded-xl mb-4">

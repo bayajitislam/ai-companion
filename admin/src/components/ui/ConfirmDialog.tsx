@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { AlertTriangle, AlertCircle, Info, X } from "lucide-react";
 
 interface ConfirmDialogProps {
@@ -25,27 +26,40 @@ export default function ConfirmDialog({
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
+  const titleId = "confirm-dialog-title";
+  const descId  = "confirm-dialog-desc";
+
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const getVariantStyles = () => {
     switch (variant) {
       case "danger":
         return {
-          icon: <AlertTriangle className="w-6 h-6 text-rose-500" />,
-          buttonBg: "bg-rose-600 hover:bg-rose-500 shadow-rose-600/30 text-white",
-          iconBg: "bg-rose-500/15 border-rose-500/30",
+          icon:     <AlertTriangle className="w-5 h-5 text-rose-400" />,
+          iconBg:   "bg-rose-500/15 border-rose-500/25 text-rose-400",
+          confirm:  "bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white border border-rose-500/30 shadow-sm",
         };
       case "warning":
         return {
-          icon: <AlertCircle className="w-6 h-6 text-amber-500" />,
-          buttonBg: "bg-amber-600 hover:bg-amber-500 shadow-amber-600/30 text-white",
-          iconBg: "bg-amber-500/15 border-amber-500/30",
+          icon:     <AlertCircle className="w-5 h-5 text-amber-400" />,
+          iconBg:   "bg-amber-500/15 border-amber-500/25 text-amber-400",
+          confirm:  "bg-amber-600 hover:bg-amber-500 active:bg-amber-700 text-white border border-amber-400/30 shadow-sm",
         };
       default:
         return {
-          icon: <Info className="w-6 h-6 text-indigo-500" />,
-          buttonBg: "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30 text-white",
-          iconBg: "bg-indigo-500/15 border-indigo-500/30",
+          icon:     <Info className="w-5 h-5 text-indigo-400" />,
+          iconBg:   "bg-indigo-500/15 border-indigo-500/25 text-indigo-400",
+          confirm:  "bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white border border-indigo-400/30 shadow-sm",
         };
     }
   };
@@ -53,40 +67,58 @@ export default function ConfirmDialog({
   const style = getVariantStyles();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md transition-all duration-300 animate-in fade-in">
-      <div className="glass-panel p-6 rounded-3xl border-slate-700/80 w-full max-w-md space-y-6 shadow-2xl relative overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={descId}
+    >
+      <div className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl w-full max-w-md shadow-dialog p-6 space-y-5 relative animate-in">
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 text-slate-400 hover:text-white transition-colors"
+          className="absolute right-4 top-4 text-zinc-500 hover:text-zinc-200 transition-colors rounded-lg p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          aria-label="Close dialog"
         >
-          <X className="w-5 h-5" />
+          <X className="w-4 h-4" />
         </button>
 
-        {/* Content */}
-        <div className="flex items-start gap-4">
-          <div className={`p-3 rounded-2xl border ${style.iconBg} flex-shrink-0`}>
+        {/* Icon + Title + Description */}
+        <div className="flex items-start gap-4 pr-6">
+          <div className={`p-2.5 rounded-xl border flex-shrink-0 ${style.iconBg}`}>
             {style.icon}
           </div>
-          <div className="space-y-1 pr-4">
-            <h3 className="text-lg font-bold text-white dark:text-white leading-tight">{title}</h3>
-            <p className="text-xs text-slate-400 dark:text-slate-400 leading-relaxed">{description}</p>
+          <div className="space-y-1 min-w-0">
+            <h3
+              id={titleId}
+              className="text-base font-semibold text-white leading-snug"
+            >
+              {title}
+            </h3>
+            <p
+              id={descId}
+              className="text-xs text-zinc-400 leading-relaxed"
+            >
+              {description}
+            </p>
           </div>
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-3 pt-2">
+        <div className="flex items-center justify-end gap-2.5 pt-1">
           <button
             onClick={onClose}
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800/80 border border-slate-700 transition-colors"
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-600 transition-all disabled:opacity-50"
           >
             {cancelText}
           </button>
           <button
             onClick={onConfirm}
             disabled={loading}
-            className={`px-5 py-2.5 rounded-xl text-xs font-semibold shadow-lg transition-all ${style.buttonBg} disabled:opacity-50`}
+            className={`px-5 py-2 rounded-xl text-xs font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed ${style.confirm}`}
           >
             {loading ? "Processing..." : confirmText}
           </button>

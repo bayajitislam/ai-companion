@@ -45,6 +45,20 @@ async def get_env_status(
     Protects secrets: Returns ONLY whether each environment secret is configured or missing.
     No secret credentials or raw strings are ever transmitted.
     """
+    db_details = "Not Configured"
+    if settings.DATABASE_URL and settings.DATABASE_URL.strip():
+        url = settings.DATABASE_URL.strip()
+        if "@" in url:
+            host_part = url.split("@")[-1].split("/")[0]
+            if "supabase" in host_part.lower():
+                db_details = f"Supabase Cloud ({host_part})"
+            elif any(h in host_part.lower() for h in ["localhost", "127.0.0.1", "postgres", "db"]):
+                db_details = f"Local Container ({host_part})"
+            else:
+                db_details = f"Remote Postgres ({host_part})"
+        else:
+            db_details = "Connected"
+
     items = [
         EnvStatusItem(
             key="GEMINI_API_KEY",
@@ -79,7 +93,8 @@ async def get_env_status(
             name="PostgreSQL Database Connection",
             category="Database & Security",
             is_configured=bool(settings.DATABASE_URL and settings.DATABASE_URL.strip()),
-            description="Active database connection string.",
+            description="Active database target and host connection type.",
+            details=db_details,
         ),
         EnvStatusItem(
             key="SECRET_KEY",
@@ -148,6 +163,7 @@ async def update_app_config(
         "latest_version",
         "force_update_message",
         "play_store_url",
+        "google_client_id",
         "free_user_provider",
         "free_user_model",
         "vip_user_provider",

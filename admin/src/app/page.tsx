@@ -11,6 +11,8 @@ import {
   TrendPoint,
 } from "@/lib/api";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
 import { BRAND_CONFIG } from "@/lib/brand";
 import {
   Users,
@@ -34,6 +36,7 @@ import {
   Crown,
   Clock,
   Download,
+  LayoutDashboard,
 } from "lucide-react";
 
 export default function LuxAutoGlassmorphismClockDashboard() {
@@ -212,64 +215,55 @@ export default function LuxAutoGlassmorphismClockDashboard() {
   const activePoint = hoveredIdx !== null && points[hoveredIdx] ? points[hoveredIdx] : points[points.length - 1];
 
   return (
-    <div className="min-h-screen bg-[#0B0C11] text-zinc-100 font-sans p-2 sm:p-6 space-y-6 relative overflow-hidden">
+    <div className="space-y-6 relative overflow-hidden">
 
-      {/* Ambient Radial Golden Background Glows */}
-      <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-amber-500/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-[600px] h-[600px] bg-yellow-500/5 rounded-full blur-[160px] pointer-events-none" />
+      {/* Ambient glow — decorative dashboard-only elements */}
+      <div className="fixed top-0 left-1/4 w-[500px] h-[500px] bg-indigo-500/5 rounded-full blur-[140px] pointer-events-none" />
+      <div className="fixed bottom-0 right-1/4 w-[600px] h-[600px] bg-purple-500/5 rounded-full blur-[160px] pointer-events-none" />
 
-      {/* ── TOP NAVIGATION BAR (Dashboard + Realtime Second Ticking Clock + Super User Pill) ────── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/[0.08] pb-5 relative z-10">
-        <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-3">
-            <span>Dashboard</span>
-            {/* Live Real-Time Ticking Clock Badge */}
-            <span className="text-xs px-3 py-1 rounded-full font-mono font-bold bg-amber-400/10 text-amber-300 border border-amber-400/30 flex items-center gap-1.5 shadow-lg shadow-amber-500/10">
-              <Clock className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-              <span>{currentTime || "Loading time..."}</span>
+      <PageHeader
+        title="System Overview"
+        description={`Real-time analytics, user acquisition trends, and system telemetry for ${BRAND_CONFIG.appName}.`}
+        eyebrow="Analytics Dashboard"
+        icon={<LayoutDashboard className="w-5 h-5" />}
+        actions={
+          <div className="flex items-center gap-2">
+            {/* Last updated text */}
+            {lastUpdated && (
+              <span className="text-[11px] text-zinc-500 hidden sm:block">
+                Updated {lastUpdated.toLocaleTimeString()}
+              </span>
+            )}
+            {/* Live clock */}
+            <span className="text-xs px-2.5 py-1 rounded-lg font-mono font-bold bg-zinc-900 text-zinc-300 border border-[var(--border)] flex items-center gap-1.5">
+              <Clock className="w-3 h-3 text-indigo-400" />
+              {currentTime}
             </span>
-          </h1>
-          <p className="text-xs text-zinc-400 mt-1">
-            Real-time acquisition trends, customer conversion funnel, and system telemetry for <span className="text-amber-300 font-semibold">{BRAND_CONFIG.appName}</span>.
-          </p>
-        </div>
-
-        {/* Clean Controls & Premium Super User Pill */}
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-zinc-500 font-mono hidden sm:inline">
-            {lastUpdated ? `Fetched ${lastUpdated.toLocaleTimeString()}` : ""}
-          </span>
-
-          {/* Auto Refresh Select Dropdown */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-300">
-            <span className="text-zinc-500 font-semibold">Auto:</span>
-            <select
-              value={autoRefreshSec}
-              onChange={(e) => setAutoRefreshSec(Number(e.target.value))}
-              className="bg-transparent text-amber-300 font-bold outline-none cursor-pointer"
+            {/* Auto-refresh */}
+            <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-[var(--border)] text-xs text-zinc-400">
+              <span>Auto:</span>
+              <select
+                value={autoRefreshSec}
+                onChange={(e) => setAutoRefreshSec(Number(e.target.value))}
+                className="bg-transparent text-zinc-200 font-medium outline-none cursor-pointer"
+              >
+                <option value={0}  className="bg-zinc-900">Off</option>
+                <option value={30} className="bg-zinc-900">30s</option>
+                <option value={60} className="bg-zinc-900">60s</option>
+              </select>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={loading || loadingTrends}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
+              onClick={() => { fetchDashboardData(); fetchTrends(timeRange); }}
             >
-              <option value={0} className="bg-zinc-900 text-white">Off</option>
-              <option value={30} className="bg-zinc-900 text-white">Every 30s</option>
-              <option value={60} className="bg-zinc-900 text-white">Every 60s</option>
-            </select>
+              Refresh
+            </Button>
           </div>
-
-          <button
-            onClick={() => { fetchDashboardData(); fetchTrends(timeRange); }}
-            disabled={loading || loadingTrends}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] hover:border-amber-400/40 text-xs font-semibold text-zinc-200 transition-all shadow-md"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${loading || loadingTrends ? "animate-spin" : ""}`} />
-            Refresh Telemetry
-          </button>
-
-          {/* Premium Super User Badge */}
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400/15 to-yellow-500/10 border border-amber-400/30 text-amber-300 text-xs font-bold shadow-lg shadow-amber-500/10 backdrop-blur-md">
-            <Crown className="w-4 h-4 text-amber-400" />
-            <span>Super User</span>
-          </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Error Alert */}
       {error && (

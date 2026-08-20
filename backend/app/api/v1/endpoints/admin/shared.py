@@ -55,7 +55,7 @@ def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
         cloudinary_api_key=settings.CLOUDINARY_API_KEY or None,
         cloudinary_api_secret=mask_secret(settings.CLOUDINARY_API_SECRET),
         # Google OAuth — public client ID passes through (not a secret)
-        google_client_id=settings.GOOGLE_CLIENT_ID or None,
+        google_client_id=(config.google_client_id and config.google_client_id.strip()) or settings.GOOGLE_CLIENT_ID or None,
         # SMTP — host/port/user are safe metadata; password masked
         smtp_host=settings.SMTP_HOST or None,
         smtp_port=settings.SMTP_PORT or None,

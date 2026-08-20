@@ -132,6 +132,7 @@ class EnvStatusItem(BaseModel):
     category: str
     is_configured: bool
     description: str
+    details: Optional[str] = None
 
 
 class EnvStatusResponse(BaseModel):

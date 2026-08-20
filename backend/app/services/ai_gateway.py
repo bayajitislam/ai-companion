@@ -144,6 +144,19 @@ async def generate_companion_ai_response(
             }
         except Exception as e:
             logger.exception(f"Gemini AI API Call Failed: {e}. Falling back to dev responder.")
+            try:
+                from app.db.session import AsyncSessionLocal
+                from app.services.telemetry import log_system_error
+                async with AsyncSessionLocal() as session:
+                    await log_system_error(
+                        db=session,
+                        error_type="ai_quota_error",
+                        severity="warning" if settings.ENVIRONMENT == "development" else "critical",
+                        source=f"AI Gateway ({provider}/{model})",
+                        message=f"Gemini AI API error: {str(e)}",
+                    )
+            except Exception:
+                pass
 
     # 2. OPENAI / DEEPSEEK / OPENROUTER OPENAI-COMPATIBLE PROVIDER
     if provider in ["openai", "deepseek", "openrouter", "kimi"] and api_key and api_key != SECRET_MASK:
@@ -190,6 +203,19 @@ async def generate_companion_ai_response(
                     }
         except Exception as e:
             logger.exception(f"OpenAI/DeepSeek API Call Failed: {e}. Falling back to dev responder.")
+            try:
+                from app.db.session import AsyncSessionLocal
+                from app.services.telemetry import log_system_error
+                async with AsyncSessionLocal() as session:
+                    await log_system_error(
+                        db=session,
+                        error_type="ai_quota_error",
+                        severity="warning" if settings.ENVIRONMENT == "development" else "critical",
+                        source=f"AI Gateway ({provider}/{model})",
+                        message=f"OpenAI/DeepSeek API error: {str(e)}",
+                    )
+            except Exception:
+                pass
 
     # PRODUCTION SAFETY CHECK: Prevent silent dev fallbacks in production environment
     if settings.ENVIRONMENT.lower() in ["production", "prod"]:

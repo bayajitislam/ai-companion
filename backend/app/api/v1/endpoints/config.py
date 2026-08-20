@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db, get_optional_current_user
+from app.core.config import settings
 from app.models.config import AppConfig
 from app.models.user import User
 from app.schemas.config import MonetizationAdEligibilityResponse, PublicAppConfigResponse
@@ -18,14 +19,21 @@ async def get_public_app_config(
     """Fetch public app remote configuration and AdMob control flags without exposing backend secrets."""
     result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
     config = result.scalar_one_or_none()
-
     if not config:
         config = AppConfig(id=1)
         db.add(config)
         await db.commit()
         await db.refresh(config)
 
-    return config
+    effective_google_id = (
+        (config.google_client_id and config.google_client_id.strip())
+        or (settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_ID.strip())
+        or None
+    )
+
+    response_data = PublicAppConfigResponse.model_validate(config)
+    response_data.google_client_id = effective_google_id
+    return response_data
 
 
 @router.get("/monetization/ad-eligibility", response_model=MonetizationAdEligibilityResponse)

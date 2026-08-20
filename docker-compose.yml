@@ -24,7 +24,7 @@ services:
     env_file:
       - ./backend/.env
     environment:
-      - POSTGRES_SERVER=postgres
+      - POSTGRES_SERVER=${POSTGRES_SERVER:-postgres}
     ports:
       - "8000:8000"
     volumes:
