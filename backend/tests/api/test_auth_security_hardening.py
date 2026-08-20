@@ -150,3 +150,91 @@ async def test_otp_expiry_and_single_use(client: AsyncClient, db_session):
     # 3. Re-use attempt
     res_reuse = await client.post("/api/v1/auth/verify-otp", json={"email": "otp_test@example.com", "otp_code": "123456"})
     assert res_reuse.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_anti_enumeration_request_otp_unknown_email(client: AsyncClient):
+    """Verify requesting OTP for unregistered email returns HTTP 200 generic message."""
+    res = await client.post(
+        "/api/v1/auth/request-otp",
+        json={"email": "nonexistent_otp_user@example.com"},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"message": "If an account with that email exists, a verification code has been sent."}
+
+
+@pytest.mark.asyncio
+async def test_anti_enumeration_request_otp_existing_email(client: AsyncClient, db_session):
+    """Verify requesting OTP for registered email returns identical HTTP 200 generic message."""
+    user = User(email="existing_otp_user@example.com", hashed_password="pw", is_active=True)
+    db_session.add(user)
+    await db_session.commit()
+
+    res = await client.post(
+        "/api/v1/auth/request-otp",
+        json={"email": "existing_otp_user@example.com"},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"message": "If an account with that email exists, a verification code has been sent."}
+
+
+@pytest.mark.asyncio
+async def test_anti_enumeration_forgot_password_unknown_email(client: AsyncClient):
+    """Verify forgot-password for unregistered email returns HTTP 200 generic message."""
+    res = await client.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": "nonexistent_forgot_user@example.com"},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"message": "If an account with that email exists, a verification code has been sent."}
+
+
+@pytest.mark.asyncio
+async def test_anti_enumeration_forgot_password_existing_email(client: AsyncClient, db_session):
+    """Verify forgot-password for registered email returns identical HTTP 200 generic message."""
+    user = User(email="existing_forgot_user@example.com", hashed_password="pw", is_active=True)
+    db_session.add(user)
+    await db_session.commit()
+
+    res = await client.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": "existing_forgot_user@example.com"},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"message": "If an account with that email exists, a verification code has been sent."}
+
+
+@pytest.mark.asyncio
+async def test_otp_request_email_normalization(client: AsyncClient, db_session):
+    """Verify email casing and whitespace are normalized during OTP requests."""
+    user = User(email="normal_case@example.com", hashed_password="pw", is_active=True)
+    db_session.add(user)
+    await db_session.commit()
+
+    res = await client.post(
+        "/api/v1/auth/request-otp",
+        json={"email": "  NORMAL_CASE@EXAMPLE.COM  "},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"message": "If an account with that email exists, a verification code has been sent."}
+
+    await db_session.refresh(user)
+    assert user.otp_code is not None
+
+
+@pytest.mark.asyncio
+async def test_subsequent_otp_request_overwrites_previous_otp(client: AsyncClient, db_session):
+    """Verify requesting a new OTP invalidates and overwrites the previous OTP code."""
+    user = User(email="overwrite_otp@example.com", hashed_password="pw", is_active=True, otp_code=hash_otp("111111"))
+    db_session.add(user)
+    await db_session.commit()
+
+    res = await client.post(
+        "/api/v1/auth/request-otp",
+        json={"email": "overwrite_otp@example.com"},
+    )
+    assert res.status_code == 200
+    await db_session.refresh(user)
+    assert user.otp_code != hash_otp("111111")
+
+

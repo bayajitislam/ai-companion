@@ -290,14 +290,13 @@ async def request_email_otp(
 ) -> Any:
     """Request a 6-digit email OTP verification code."""
     clean_email = body.email.strip().lower()
-    result = await db.execute(select(User).where(func.lower(User.email) == clean_email))
+    result = await db.execute(
+        select(User).where(func.lower(User.email) == clean_email).with_for_update()
+    )
     user = result.scalar_one_or_none()
 
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User account not found.",
-        )
+        return {"message": "If an account with that email exists, a verification code has been sent."}
 
     otp_code = generate_otp_code()
     now_utc = datetime.now(timezone.utc)
@@ -306,19 +305,13 @@ async def request_email_otp(
     await db.commit()
 
     config = await get_system_config(db)
-    email_sent = await send_otp_email(
+    await send_otp_email(
         to_email=user.email,
         otp_code=otp_code,
         config=config,
     )
 
-    if not email_sent:
-        return {
-            "message": "OTP generated. (SMTP disabled/unconfigured in dev environment).",
-            "debug_otp": otp_code,
-        }
-
-    return {"message": "Verification OTP code sent to your email address."}
+    return {"message": "If an account with that email exists, a verification code has been sent."}
 
 
 @router.post("/verify-otp")
