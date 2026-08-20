@@ -69,9 +69,12 @@ app.add_middleware(
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
+@app.api_route("/health", methods=["GET", "HEAD"])
+@app.api_route("/healthz", methods=["GET", "HEAD"])
 async def root():
     return {
+        "status": "healthy",
         "message": f"Welcome to {settings.PROJECT_NAME}",
         "docs": "/docs",
         "health": f"{settings.API_V1_STR}/health",
