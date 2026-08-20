@@ -56,12 +56,15 @@ uploads_dir = os.path.join(os.getcwd(), "uploads")
 os.makedirs(uploads_dir, exist_ok=True)
 app.mount("/static/uploads", StaticFiles(directory=uploads_dir), name="uploads")
 
-# Set CORS middleware
+cors_origins = [str(origin).rstrip("/") for origin in settings.BACKEND_CORS_ORIGINS] if settings.BACKEND_CORS_ORIGINS else []
+if settings.ENVIRONMENT == "development":
+    cors_origins = ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.ENVIRONMENT == "development" else [str(origin) for origin in settings.BACKEND_CORS_ORIGINS],
-    allow_credentials=True if settings.ENVIRONMENT != "development" else False,
-    allow_origin_regex=r"https?://.*" if settings.ENVIRONMENT == "development" else None,
+    allow_origins=cors_origins if settings.ENVIRONMENT == "development" else cors_origins,
+    allow_credentials=True,
+    allow_origin_regex=r"https?://.*",
     allow_methods=["*"],
     allow_headers=["*"],
 )
