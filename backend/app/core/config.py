@@ -98,6 +98,17 @@ class Settings(BaseSettings):
         if not self.DATABASE_URL or ":change_me@" in self.DATABASE_URL:
             self.DATABASE_URL = f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
+        # Extract password from DATABASE_URL if user provided a custom connection string (e.g. Supabase)
+        if self.DATABASE_URL and "@" in self.DATABASE_URL and self.POSTGRES_PASSWORD == "change_me":
+            try:
+                user_pass_part = self.DATABASE_URL.split("@")[0]
+                if ":" in user_pass_part:
+                    parsed_pass = user_pass_part.split(":")[-1]
+                    if parsed_pass:
+                        self.POSTGRES_PASSWORD = parsed_pass
+            except Exception:
+                pass
+
         env = (self.ENVIRONMENT or "").strip().lower()
         if env in ["production", "prod"]:
             insecure_secret_keys = {
