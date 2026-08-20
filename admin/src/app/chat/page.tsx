@@ -71,7 +71,7 @@ export default function ChatStudioPage() {
     const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
     if (!token) return;
 
-    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
     const wsBase = apiBase.replace(/^http/, "ws").replace(/\/api\/v1\/?$/, "");
     const wsUrl = `${wsBase}/api/v1/ws/conversations/${convId}?token=${encodeURIComponent(token)}`;
 
