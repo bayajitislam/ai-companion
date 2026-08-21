@@ -10,10 +10,55 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
   Sparkles, Plus, Trash2, RefreshCw, Eye,
-  Tag, X, Star, Bot, Pencil, MessageSquare, AlertTriangle,
+  Tag, X, Star, Bot, Pencil, Upload, Image as ImageIcon, Film, AlertTriangle,
 } from "lucide-react";
 
-const CATEGORIES = ["General", "Sci-Fi", "Philosophy", "Creative", "Anime", "Romance", "Life Coach"];
+const DEFAULT_CATEGORIES = ["General", "Anime", "Childhood Friend", "Yandere", "Tsundere", "Sci-Fi", "Romance", "Gaming", "Fantasy", "Life Coach"];
+
+function MediaPreview({ url, type }: { url: string; type: "avatar" | "banner" }) {
+  if (!url || !url.trim()) return null;
+  const isGif = url.toLowerCase().includes(".gif");
+
+  return (
+    <div className="relative group rounded-lg overflow-hidden border border-indigo-500/40 bg-zinc-950 p-1">
+      {type === "avatar" ? (
+        <div className="flex items-center gap-3">
+          <img
+            src={url}
+            alt="Avatar Preview"
+            className="w-16 h-16 rounded-xl object-cover border border-zinc-700 shadow-md"
+            onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+          />
+          <div className="text-[10px] space-y-1 min-w-0 flex-1">
+            <div className="flex items-center gap-1">
+              <Badge variant={isGif ? "primary" : "default"}>
+                {isGif ? "Animated GIF" : "Static Image"}
+              </Badge>
+            </div>
+            <p className="text-zinc-400 font-mono truncate max-w-xs">{url}</p>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="relative h-24 w-full rounded-lg overflow-hidden border border-zinc-800">
+            <img
+              src={url}
+              alt="Banner Preview"
+              className="w-full h-full object-cover"
+              onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+            />
+            <div className="absolute top-2 left-2">
+              <Badge variant={isGif ? "primary" : "default"}>
+                {isGif ? "Animated Banner GIF" : "Header Banner Image"}
+              </Badge>
+            </div>
+          </div>
+          <p className="text-[10px] text-zinc-400 font-mono truncate px-1">{url}</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function AvatarDisplay({ url, name, size = "md" }: { url?: string | null; name: string; size?: "sm" | "md" | "lg" | "xl" }) {
   const sizeClass =
@@ -44,6 +89,11 @@ export default function CharactersPage() {
   const [filterType, setFilterType] = useState<"all" | "public" | "private">("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   
+  // Category state
+  const [customCategories, setCustomCategories] = useState<string[]>(DEFAULT_CATEGORIES);
+  const [isAddingNewCategory, setIsAddingNewCategory] = useState(false);
+  const [newCategoryInput, setNewCategoryInput] = useState("");
+
   // Modal states
   const [showModal, setShowModal] = useState(false);
   const [editingChar, setEditingChar] = useState<Character | null>(null);
@@ -60,18 +110,26 @@ export default function CharactersPage() {
   // Form state
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
+  const [tagline, setTagline] = useState("");
   const [description, setDescription] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [greeting, setGreeting] = useState("");
   const [category, setCategory] = useState("General");
+  const [relationshipStatus, setRelationshipStatus] = useState("");
+  const [personalityTagsInput, setPersonalityTagsInput] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [avatarUrlInput, setAvatarUrlInput] = useState("");
+  const [bannerUrl, setBannerUrl] = useState("");
+  const [bannerUrlInput, setBannerUrlInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
 
   const resetForm = () => {
-    setName(""); setTitle(""); setDescription(""); setSystemPrompt("");
-    setGreeting(""); setCategory("General"); setAvatarUrl(""); setAvatarUrlInput("");
+    setName(""); setTitle(""); setTagline(""); setDescription(""); setSystemPrompt("");
+    setGreeting(""); setCategory("General"); setRelationshipStatus(""); setPersonalityTagsInput("");
+    setAvatarUrl(""); setAvatarUrlInput(""); setBannerUrl(""); setBannerUrlInput("");
+    setIsAddingNewCategory(false); setNewCategoryInput("");
     setEditingChar(null);
   };
 
@@ -79,12 +137,22 @@ export default function CharactersPage() {
     setEditingChar(char);
     setName(char.name || "");
     setTitle(char.title || "");
+    setTagline(char.tagline || "");
     setDescription(char.description || "");
     setSystemPrompt(char.system_prompt || "");
     setGreeting(char.greeting || "");
     setCategory(char.category || "General");
+    setRelationshipStatus(char.relationship_status || "");
+    setPersonalityTagsInput(char.personality_tags ? char.personality_tags.join(", ") : "");
     setAvatarUrl(char.avatar_url || "");
     setAvatarUrlInput(char.avatar_url || "");
+    setBannerUrl(char.banner_url || "");
+    setBannerUrlInput(char.banner_url || "");
+
+    if (char.category && !customCategories.includes(char.category)) {
+      setCustomCategories((prev) => [...prev, char.category]);
+    }
+
     setShowModal(true);
   };
 
@@ -92,7 +160,17 @@ export default function CharactersPage() {
     setLoading(true);
     try {
       const res = await api.get("/admin/characters");
-      setCharacters(res.data);
+      const fetchedChars: Character[] = res.data;
+      setCharacters(fetchedChars);
+
+      // Collect categories dynamically
+      const existingCats = Array.from(
+        new Set([
+          ...DEFAULT_CATEGORIES,
+          ...fetchedChars.map((c) => c.category).filter(Boolean),
+        ])
+      );
+      setCustomCategories(existingCats);
     } catch (err) {
       console.error(err);
     } finally {
@@ -102,15 +180,26 @@ export default function CharactersPage() {
 
   useEffect(() => { fetchCharacters(); }, []);
 
-  const applyAvatarUrl = () => {
-    setAvatarUrl(avatarUrlInput.trim());
+  const handleAddNewCategory = () => {
+    const trimmed = newCategoryInput.trim();
+    if (!trimmed) return;
+    if (!customCategories.includes(trimmed)) {
+      setCustomCategories((prev) => [...prev, trimmed]);
+    }
+    setCategory(trimmed);
+    setNewCategoryInput("");
+    setIsAddingNewCategory(false);
+    setToast({ msg: `New category '${trimmed}' created!`, type: "success" });
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const applyAvatarUrl = () => { setAvatarUrl(avatarUrlInput.trim()); };
+  const applyBannerUrl = () => { setBannerUrl(bannerUrlInput.trim()); };
+
+  const handleAvatarFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setUploadingImage(true);
+    setUploadingAvatar(true);
     const formData = new FormData();
     formData.append("file", file);
 
@@ -118,14 +207,37 @@ export default function CharactersPage() {
       const res = await api.post("/uploads/avatar", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      const uploadedUrl = res.data.avatar_url;
+      const uploadedUrl = res.data.avatar_url || res.data.url;
       setAvatarUrl(uploadedUrl);
       setAvatarUrlInput(uploadedUrl);
-      setToast({ msg: "Avatar uploaded successfully via CDN/Storage!", type: "success" });
+      setToast({ msg: "Avatar image/GIF uploaded to CDN successfully!", type: "success" });
     } catch (err: any) {
-      setToast({ msg: err.response?.data?.detail || "Upload failed. Verify CDN config in Remote Vault.", type: "error" });
+      setToast({ msg: err.response?.data?.detail || "Avatar upload failed.", type: "error" });
     } finally {
-      setUploadingImage(false);
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleBannerFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingBanner(true);
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const res = await api.post("/uploads/banner", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      const uploadedUrl = res.data.banner_url || res.data.url;
+      setBannerUrl(uploadedUrl);
+      setBannerUrlInput(uploadedUrl);
+      setToast({ msg: "Banner image/GIF uploaded to CDN successfully!", type: "success" });
+    } catch (err: any) {
+      setToast({ msg: err.response?.data?.detail || "Banner upload failed.", type: "error" });
+    } finally {
+      setUploadingBanner(false);
     }
   };
 
@@ -133,11 +245,19 @@ export default function CharactersPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
+      const tagsArray = personalityTagsInput
+        .split(",")
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0);
+
       const payload = {
-        name, title, description,
+        name, title, tagline, description,
         system_prompt: systemPrompt,
         greeting, category,
+        relationship_status: relationshipStatus || null,
+        personality_tags: tagsArray,
         avatar_url: avatarUrl || null,
+        banner_url: bannerUrl || null,
         is_public: true,
       };
 
@@ -184,17 +304,21 @@ export default function CharactersPage() {
     }
   };
 
-  const handleSetFeatured = async (character: Character) => {
+  const handleToggleFeatured = async (character: Character) => {
     try {
-      await api.put(`/admin/characters/${character.id}`, { is_featured: true, is_active: true });
-      setToast({ msg: `${character.name} is now the featured guest character!`, type: "success" });
+      const nextState = !character.is_featured;
+      await api.put(`/admin/characters/${character.id}`, { is_featured: nextState, is_active: true });
+      setToast({
+        msg: `${character.name} is ${nextState ? "now a featured waifu!" : "no longer featured."}`,
+        type: "success",
+      });
       fetchCharacters();
     } catch (err: any) {
-      setToast({ msg: err.response?.data?.detail || "Failed to set featured character.", type: "error" });
+      setToast({ msg: err.response?.data?.detail || "Failed to update featured status.", type: "error" });
     }
   };
 
-  const activeFeaturedWaifu = characters.find((c) => c.is_featured);
+  const featuredWaifus = characters.filter((c) => c.is_featured);
 
   const filteredCharacters = characters.filter((c) => {
     if (filterType === "public" && !c.is_public) return false;
@@ -208,7 +332,7 @@ export default function CharactersPage() {
 
       <PageHeader
         title="Waifu Characters"
-        description="Create, edit, and configure AI companions. Set the active Featured Guest Waifu for trial sessions."
+        description="Create, edit, and configure AI companions. Upload custom avatars, banner GIFs, and manage categories."
         eyebrow="Character Catalog"
         icon={<Sparkles className="w-5 h-5" />}
         actions={
@@ -234,63 +358,53 @@ export default function CharactersPage() {
         }
       />
 
-      {/* Active Featured Guest Waifu Hero Card */}
-      {activeFeaturedWaifu ? (
+      {/* Featured Guest Waifus Hero Banner */}
+      {featuredWaifus.length > 0 ? (
         <div className="p-5 rounded-xl bg-[#121215] border border-indigo-500/30 space-y-4 shadow-sm">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="flex items-start gap-4">
-              <div className="relative shrink-0">
-                <AvatarDisplay url={activeFeaturedWaifu.avatar_url} name={activeFeaturedWaifu.name} size="xl" />
-                <span className="absolute -top-1.5 -right-1.5 p-1 rounded-full bg-indigo-600 text-white border border-indigo-400">
-                  <Star className="w-3.5 h-3.5 fill-white" />
-                </span>
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Badge variant="primary">Featured Guest Waifu</Badge>
-                  <Badge variant="success" dot>Guest Trial Active</Badge>
-                </div>
-                <h2 className="text-xl font-bold text-white tracking-tight">{activeFeaturedWaifu.name}</h2>
-                <p className="text-xs text-indigo-300 font-medium">{activeFeaturedWaifu.title}</p>
-                {activeFeaturedWaifu.greeting && (
-                  <p className="text-xs text-zinc-300 italic pt-1">
-                    &ldquo;{activeFeaturedWaifu.greeting}&rdquo;
-                  </p>
-                )}
-              </div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-zinc-800/60">
+            <div className="flex items-center gap-2">
+              <Badge variant="primary">Featured Guest Waifus ({featuredWaifus.length})</Badge>
+              <Badge variant="success" dot>Guest Trial Active</Badge>
             </div>
+            <p className="text-xs text-zinc-400">
+              Guest users can chat with any featured waifu during trial sessions.
+            </p>
+          </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => populateFormForEdit(activeFeaturedWaifu)}
-                className="px-3 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-medium flex items-center gap-1.5 border border-zinc-800 transition-all"
-              >
-                <Pencil className="w-3.5 h-3.5 text-indigo-400" />
-                Edit Character
-              </button>
-              <a
-                href="/chat"
-                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                Test Sandbox
-              </a>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            {featuredWaifus.map((waifu) => (
+              <div key={waifu.id} className="p-3 rounded-lg bg-zinc-900/80 border border-zinc-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <AvatarDisplay url={waifu.avatar_url} name={waifu.name} size="sm" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white truncate">{waifu.name}</p>
+                    <p className="text-[10px] text-indigo-300 truncate">{waifu.title || "AI Companion"}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => populateFormForEdit(waifu)}
+                  className="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-all shrink-0"
+                  title="Edit Waifu"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       ) : (
         <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 flex items-center gap-3 text-xs">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
           <div className="flex-1">
-            <p className="font-semibold">No Featured Guest Waifu Selected</p>
+            <p className="font-semibold">No Featured Guest Waifus Selected</p>
             <p className="text-zinc-400 text-xs mt-0.5">
-              Guest users cannot start a free trial chat until a character is selected. Click <strong className="text-amber-300">Set Featured</strong> on any character below to activate guest trial mode.
+              Guest users cannot start a free trial chat until at least one character is selected. Click <strong className="text-amber-300">Set Featured</strong> on any character below to activate guest trial mode.
             </p>
           </div>
         </div>
       )}
 
-      {/* Filters Bar */}
+      {/* Filters Bar & Category Pills */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-lg p-1">
           {(["all", "public", "private"] as const).map((f) => {
@@ -309,7 +423,7 @@ export default function CharactersPage() {
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-          {["All", ...CATEGORIES].map((cat) => (
+          {["All", ...customCategories].map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
@@ -402,18 +516,16 @@ export default function CharactersPage() {
               <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80">
                 <span className="text-[10px] text-zinc-500">{c.creator_email || "System"}</span>
                 <div className="flex items-center gap-1.5">
-                  {!c.is_featured ? (
-                    <button
-                      onClick={() => handleSetFeatured(c)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-400 border border-zinc-800 hover:border-indigo-500/20 transition-all"
-                    >
-                      Set Featured
-                    </button>
-                  ) : (
-                    <span className="px-2 py-1 rounded-lg text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                      Active
-                    </span>
-                  )}
+                  <button
+                    onClick={() => handleToggleFeatured(c)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${
+                      c.is_featured
+                        ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/30 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30"
+                        : "bg-zinc-900 hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-400 border-zinc-800 hover:border-indigo-500/20"
+                    }`}
+                  >
+                    {c.is_featured ? "★ Featured" : "☆ Set Featured"}
+                  </button>
                   <button
                     onClick={() => populateFormForEdit(c)}
                     className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 transition-all"
@@ -487,19 +599,70 @@ export default function CharactersPage() {
                   <input type="text" value={name} onChange={(e) => setName(e.target.value)}
                     required placeholder="e.g. Lashara" className="admin-input" />
                 </div>
+                
+                {/* Category Selection & Custom Category Creator */}
                 <div>
-                  <label className="admin-label">Category</label>
-                  <select value={category} onChange={(e) => setCategory(e.target.value)}
-                    className="admin-input">
-                    {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="admin-label mb-0">Category</label>
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingNewCategory(!isAddingNewCategory)}
+                      className="text-[10px] text-indigo-400 hover:underline flex items-center gap-0.5"
+                    >
+                      {isAddingNewCategory ? "Select Existing" : "+ Create Category"}
+                    </button>
+                  </div>
+
+                  {isAddingNewCategory ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newCategoryInput}
+                        onChange={(e) => setNewCategoryInput(e.target.value)}
+                        placeholder="e.g. Yandere / Sci-Fi"
+                        className="admin-input flex-1"
+                      />
+                      <Button type="button" variant="primary" size="sm" onClick={handleAddNewCategory}>
+                        Add
+                      </Button>
+                    </div>
+                  ) : (
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="admin-input"
+                    >
+                      {customCategories.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="admin-label">Title / Role</label>
+                  <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
+                    required placeholder="e.g. Childhood Friend Companion" className="admin-input" />
+                </div>
+                <div>
+                  <label className="admin-label">Relationship Status</label>
+                  <input type="text" value={relationshipStatus} onChange={(e) => setRelationshipStatus(e.target.value)}
+                    placeholder="e.g. Childhood Friend / Spirit Guardian" className="admin-input" />
                 </div>
               </div>
 
               <div>
-                <label className="admin-label">Title / Tagline</label>
-                <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
-                  required placeholder="e.g. Your Playful Anime Girlfriend 💕" className="admin-input" />
+                <label className="admin-label">Tagline (Catchphrase)</label>
+                <input type="text" value={tagline} onChange={(e) => setTagline(e.target.value)}
+                  placeholder="e.g. Your cheerful childhood friend who secretly has a crush on you." className="admin-input" />
+              </div>
+
+              <div>
+                <label className="admin-label">Personality Tags (comma-separated)</label>
+                <input type="text" value={personalityTagsInput} onChange={(e) => setPersonalityTagsInput(e.target.value)}
+                  placeholder="e.g. Childhood Friend, Cheerful, Cute" className="admin-input" />
               </div>
 
               <div>
@@ -523,15 +686,56 @@ export default function CharactersPage() {
                   className="admin-input font-mono resize-none" />
               </div>
 
-              <div>
-                <label className="admin-label">Avatar Image URL</label>
-                <div className="flex items-center gap-2">
-                  <input type="url" value={avatarUrlInput} onChange={(e) => setAvatarUrlInput(e.target.value)}
-                    placeholder="https://..." className="admin-input flex-1" />
-                  <Button type="button" variant="secondary" size="sm" onClick={applyAvatarUrl}>
-                    Apply
-                  </Button>
+              {/* Avatar File Upload & URL Dropzone */}
+              <div className="space-y-2 p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <label className="admin-label mb-0 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
+                    Avatar Image / Animated GIF
+                  </label>
+                  <span className="text-[10px] text-zinc-500">Supports PNG, JPG, WEBP, GIF (up to 10MB)</span>
                 </div>
+
+                <div className="flex items-center gap-2">
+                  <input type="text" value={avatarUrlInput} onChange={(e) => setAvatarUrlInput(e.target.value)}
+                    placeholder="https://... or click upload" className="admin-input flex-1" />
+                  <Button type="button" variant="secondary" size="sm" onClick={applyAvatarUrl}>
+                    Apply URL
+                  </Button>
+                  <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 shadow-sm">
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingAvatar ? "Uploading..." : "Upload File / GIF"}
+                    <input type="file" accept="image/*,.gif" onChange={handleAvatarFileUpload} className="hidden" disabled={uploadingAvatar} />
+                  </label>
+                </div>
+
+                {avatarUrl && <MediaPreview url={avatarUrl} type="avatar" />}
+              </div>
+
+              {/* Banner File Upload & URL Dropzone */}
+              <div className="space-y-2 p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <label className="admin-label mb-0 flex items-center gap-1.5">
+                    <Film className="w-3.5 h-3.5 text-purple-400" />
+                    Header Banner Image / Animated GIF
+                  </label>
+                  <span className="text-[10px] text-zinc-500">Supports Header Banners & Animated GIFs</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input type="text" value={bannerUrlInput} onChange={(e) => setBannerUrlInput(e.target.value)}
+                    placeholder="https://... or click upload" className="admin-input flex-1" />
+                  <Button type="button" variant="secondary" size="sm" onClick={applyBannerUrl}>
+                    Apply URL
+                  </Button>
+                  <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 shadow-sm">
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingBanner ? "Uploading..." : "Upload Banner / GIF"}
+                    <input type="file" accept="image/*,.gif" onChange={handleBannerFileUpload} className="hidden" disabled={uploadingBanner} />
+                  </label>
+                </div>
+
+                {bannerUrl && <MediaPreview url={bannerUrl} type="banner" />}
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border)]">

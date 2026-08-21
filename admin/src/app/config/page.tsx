@@ -42,6 +42,10 @@ export default function ConfigPage() {
   const [interstitialId, setInterstitialId] = useState("");
   const [rewardedId, setRewardedId] = useState("");
   const [maxFreeMsgs, setMaxFreeMsgs] = useState(50);
+  const [rewardedAdBonusMsgs, setRewardedAdBonusMsgs] = useState(5);
+  const [rewardedAdsEnabled, setRewardedAdsEnabled] = useState(true);
+  const [vipLimitsEnabled, setVipLimitsEnabled] = useState(false);
+  const [vipDailyLimit, setVipDailyLimit] = useState(1000);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
 
   // AI Emergency Circuit Breaker Controls
@@ -76,6 +80,10 @@ export default function ConfigPage() {
         setInterstitialId(data.ad_interstitial_unit_id || "");
         setRewardedId(data.ad_rewarded_unit_id || "");
         setMaxFreeMsgs(data.max_daily_free_messages);
+        setRewardedAdBonusMsgs(data.rewarded_ad_bonus_messages ?? 5);
+        setRewardedAdsEnabled(data.rewarded_ads_enabled ?? true);
+        setVipLimitsEnabled(data.vip_limits_enabled ?? false);
+        setVipDailyLimit(data.vip_daily_ai_limit ?? 1000);
         setMaintenanceMode(data.maintenance_mode);
 
         setAiGenerationEnabled(data.ai_generation_enabled ?? true);
@@ -453,6 +461,10 @@ export default function ConfigPage() {
                     global_daily_ai_limit: Number(globalDailyLimit),
                     maintenance_mode: maintenanceMode,
                     max_daily_free_messages: Number(maxFreeMsgs),
+                    rewarded_ad_bonus_messages: Number(rewardedAdBonusMsgs),
+                    rewarded_ads_enabled: rewardedAdsEnabled,
+                    vip_limits_enabled: vipLimitsEnabled,
+                    vip_daily_ai_limit: Number(vipDailyLimit),
                   },
                   "System Protection"
                 )
@@ -501,6 +513,66 @@ export default function ConfigPage() {
               <Switch checked={maintenanceMode} onChange={setMaintenanceMode} />
             </div>
 
+            {/* Rewarded Ads Master Toggle */}
+            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
+              <div>
+                <span className="font-bold text-white block flex items-center gap-2 font-mono text-sm">
+                  <span>Rewarded Ads Bonus Quota</span>
+                  {rewardedAdsEnabled ? (
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                      [ENABLED]
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                      [DISABLED]
+                    </span>
+                  )}
+                </span>
+                <span className="text-xs text-zinc-400">Allows free users to watch Rewarded Ads to extend daily message quota.</span>
+              </div>
+              <Switch checked={rewardedAdsEnabled} onChange={setRewardedAdsEnabled} />
+            </div>
+
+            {/* VIP Limit Enforcement Toggle */}
+            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
+              <div>
+                <span className="font-bold text-white block flex items-center gap-2 font-mono text-sm">
+                  <span>VIP Daily Quota Cap</span>
+                  {vipLimitsEnabled ? (
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                      [LIMITED]
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-violet-500/20 text-violet-400 border border-violet-500/30">
+                      [UNLIMITED]
+                    </span>
+                  )}
+                </span>
+                <span className="text-xs text-zinc-400">Enforces daily AI message cap for VIP subscribers if enabled.</span>
+              </div>
+              <Switch checked={vipLimitsEnabled} onChange={setVipLimitsEnabled} />
+            </div>
+
+            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Max Daily Free Messages Per User</label>
+              <input
+                type="number"
+                value={maxFreeMsgs}
+                onChange={(e) => setMaxFreeMsgs(Number(e.target.value))}
+                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white font-mono text-sm font-bold focus:border-rose-500 outline-none"
+              />
+            </div>
+
+            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Rewarded Ad Bonus (+Messages Per View)</label>
+              <input
+                type="number"
+                value={rewardedAdBonusMsgs}
+                onChange={(e) => setRewardedAdBonusMsgs(Number(e.target.value))}
+                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-emerald-400 font-mono text-sm font-bold focus:border-emerald-500 outline-none"
+              />
+            </div>
+
             <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
               <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Global Daily AI Message Threshold</label>
               <input
@@ -512,12 +584,13 @@ export default function ConfigPage() {
             </div>
 
             <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Max Daily Free Messages Per User</label>
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">VIP User Daily Message Cap (If Active)</label>
               <input
                 type="number"
-                value={maxFreeMsgs}
-                onChange={(e) => setMaxFreeMsgs(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white font-mono text-sm font-bold focus:border-rose-500 outline-none"
+                value={vipDailyLimit}
+                onChange={(e) => setVipDailyLimit(Number(e.target.value))}
+                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-violet-400 font-mono text-sm font-bold focus:border-violet-500 outline-none"
+                disabled={!vipLimitsEnabled}
               />
             </div>
           </div>

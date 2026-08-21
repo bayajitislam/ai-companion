@@ -24,7 +24,7 @@ async def test_create_character_unauthenticated(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_create_character_authenticated(client: AsyncClient):
+async def test_create_character_authenticated(client: AsyncClient, db_session):
     # Register & login User 1
     await client.post(
         "/api/v1/auth/register",
@@ -34,6 +34,14 @@ async def test_create_character_authenticated(client: AsyncClient):
             "full_name": "Character Creator",
         },
     )
+    from sqlalchemy import select
+    from app.models.user import User
+    res = await db_session.execute(select(User).where(User.email == "creator@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    user.is_premium = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "creator@example.com", "password": "Password123"},
@@ -62,12 +70,21 @@ async def test_create_character_authenticated(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_get_and_update_character_permissions(client: AsyncClient):
+async def test_get_and_update_character_permissions(client: AsyncClient, db_session):
+    from sqlalchemy import select
+    from app.models.user import User
+
     # User 1 creates character
     await client.post(
         "/api/v1/auth/register",
         json={"email": "user1@example.com", "password": "Password123"},
     )
+    res1 = await db_session.execute(select(User).where(User.email == "user1@example.com"))
+    u1 = res1.scalar_one()
+    u1.is_verified = True
+    u1.is_premium = True
+    await db_session.commit()
+
     u1_login = await client.post(
         "/api/v1/auth/login",
         json={"email": "user1@example.com", "password": "Password123"},
@@ -91,6 +108,11 @@ async def test_get_and_update_character_permissions(client: AsyncClient):
         "/api/v1/auth/register",
         json={"email": "user2@example.com", "password": "Password123"},
     )
+    res2 = await db_session.execute(select(User).where(User.email == "user2@example.com"))
+    u2 = res2.scalar_one()
+    u2.is_verified = True
+    await db_session.commit()
+
     u2_login = await client.post(
         "/api/v1/auth/login",
         json={"email": "user2@example.com", "password": "Password123"},
@@ -115,12 +137,21 @@ async def test_get_and_update_character_permissions(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_delete_character_permissions(client: AsyncClient):
+async def test_delete_character_permissions(client: AsyncClient, db_session):
+    from sqlalchemy import select
+    from app.models.user import User
+
     # User 1 creates character
     await client.post(
         "/api/v1/auth/register",
         json={"email": "deleter@example.com", "password": "Password123"},
     )
+    res1 = await db_session.execute(select(User).where(User.email == "deleter@example.com"))
+    u1 = res1.scalar_one()
+    u1.is_verified = True
+    u1.is_premium = True
+    await db_session.commit()
+
     u1_login = await client.post(
         "/api/v1/auth/login",
         json={"email": "deleter@example.com", "password": "Password123"},
@@ -144,6 +175,11 @@ async def test_delete_character_permissions(client: AsyncClient):
         "/api/v1/auth/register",
         json={"email": "other@example.com", "password": "Password123"},
     )
+    res2 = await db_session.execute(select(User).where(User.email == "other@example.com"))
+    u2 = res2.scalar_one()
+    u2.is_verified = True
+    await db_session.commit()
+
     u2_login = await client.post(
         "/api/v1/auth/login",
         json={"email": "other@example.com", "password": "Password123"},

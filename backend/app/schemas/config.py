@@ -1,90 +1,81 @@
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, ConfigDict
 
 
-class PublicAppConfigResponse(BaseModel):
+class AppConfigBase(BaseModel):
     id: int
-    admob_enabled: bool
-    ad_banner_unit_id: str
-    ad_interstitial_unit_id: str
-    ad_rewarded_unit_id: str
-    max_daily_free_messages: int
-    maintenance_mode: bool
+    admob_enabled: bool = True
+    ad_banner_unit_id: str = ""
+    ad_interstitial_unit_id: str = ""
+    ad_rewarded_unit_id: str = ""
+    max_daily_free_messages: int = 50
+    rewarded_ad_bonus_messages: int = 5
+    rewarded_ads_enabled: bool = True
+    vip_limits_enabled: bool = False
+    vip_daily_ai_limit: int = 1000
+    maintenance_mode: bool = False
     ai_generation_enabled: bool = True
-    
+
     # App Release Version Control (Soft & Hard Updates)
     min_supported_version: str = "1.0.0"
     latest_version: str = "1.0.0"
     force_update_message: Optional[str] = "A critical update is required to continue using the application."
-    play_store_url: Optional[str] = "https://play.google.com/store/apps/details?id=com.luma.ai"
+    play_store_url: Optional[str] = "https://play.google.com/store/apps/details?id=com.lashara.ai"
 
     # Google Auth Public Settings
     google_client_id: Optional[str] = None
 
+    # Model Routing
     free_user_provider: str = "gemini"
     free_user_model: str = "gemini-3.5-flash"
     vip_user_provider: str = "gemini"
     vip_user_model: str = "gemini-3.5-flash"
+
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
 
-class AppConfigResponse(BaseModel):
-    id: int
-    admob_enabled: bool
-    ad_banner_unit_id: str
-    ad_interstitial_unit_id: str
-    ad_rewarded_unit_id: str
-    max_daily_free_messages: int
-    maintenance_mode: bool
-    ai_generation_enabled: bool = True
+class PublicAppConfigResponse(AppConfigBase):
+    """Publicly safe config parameters returned to mobile and client applications."""
+    pass
+
+
+class AppConfigResponse(AppConfigBase):
+    """Full admin configuration response including global thresholds and provider vault status."""
     global_daily_ai_limit: int = 10000
 
-    # App Release Version Control (Soft & Hard Updates)
-    min_supported_version: str = "1.0.0"
-    latest_version: str = "1.0.0"
-    force_update_message: Optional[str] = "A critical update is required to continue using the application."
-    play_store_url: Optional[str] = "https://play.google.com/store/apps/details?id=com.luma.ai"
-
-    # Provider Vault & Model Routing
+    # Provider Vault & API Key Status
     gemini_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
     deepseek_api_key: Optional[str] = None
     openrouter_api_key: Optional[str] = None
 
-    # Cloud CDN Settings
+    # Cloud CDN Credentials
     cloudinary_cloud_name: Optional[str] = None
     cloudinary_api_key: Optional[str] = None
     cloudinary_api_secret: Optional[str] = None
 
-    # Google Auth Settings
-    google_client_id: Optional[str] = None
-
-    # Email SMTP Settings
+    # Email SMTP Credentials
     smtp_host: Optional[str] = None
     smtp_port: Optional[int] = None
     smtp_user: Optional[str] = None
     smtp_password: Optional[str] = None
     smtp_from_email: Optional[str] = None
 
-    free_user_provider: str = "gemini"
-    free_user_model: str = "gemini-3.5-flash"
-    vip_user_provider: str = "gemini"
-    vip_user_model: str = "gemini-3.5-flash"
-
-    updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
-
 
 class AppConfigUpdate(BaseModel):
+    """Schema for partial administrative updates to application settings."""
     admob_enabled: Optional[bool] = None
     ad_banner_unit_id: Optional[str] = None
     ad_interstitial_unit_id: Optional[str] = None
     ad_rewarded_unit_id: Optional[str] = None
     max_daily_free_messages: Optional[int] = None
+    rewarded_ad_bonus_messages: Optional[int] = None
+    rewarded_ads_enabled: Optional[bool] = None
+    vip_limits_enabled: Optional[bool] = None
+    vip_daily_ai_limit: Optional[int] = None
     maintenance_mode: Optional[bool] = None
     ai_generation_enabled: Optional[bool] = None
     global_daily_ai_limit: Optional[int] = None
@@ -136,5 +127,4 @@ class EnvStatusItem(BaseModel):
 
 
 class EnvStatusResponse(BaseModel):
-    items: list[EnvStatusItem]
-
+    items: List[EnvStatusItem]

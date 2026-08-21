@@ -47,6 +47,10 @@ class UserResponse(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class UserRegisterResponse(UserResponse):
+    message: str = "A 6-digit verification code has been sent to your email address. Please verify your account."
+
+
 class OTPRequest(BaseModel):
     email: EmailStr
 
@@ -64,3 +68,36 @@ class ResetPasswordRequest(BaseModel):
     email: EmailStr
     otp_code: str
     new_password: str
+
+
+class UnifiedUserProfileResponse(BaseModel):
+    id: str
+    is_guest: bool = False
+    email: Optional[str] = None
+    full_name: Optional[str] = None
+    is_verified: bool = False
+    is_premium: bool = False
+    is_superuser: bool = False
+    created_at: Optional[datetime] = None
+
+    # Daily Usage & Quota Controls (Today)
+    messages_sent_today: int = 0
+    base_daily_limit: int = 50
+    bonus_messages_today: int = 0
+    total_allowed_today: int = 50
+    remaining_messages_today: int = 50
+    is_unlimited: bool = False
+
+    # AI Cost Metrics
+    estimated_ai_cost_today_usd: float = 0.0
+
+    # Rewarded Ads Config
+    rewarded_ads_enabled: bool = True
+    rewarded_ad_bonus_per_view: int = 5
+
+    # Guest Session / Conversion Info
+    guest_token: Optional[str] = None
+    guest_session_id: Optional[str] = None
+    is_converted_guest: bool = False
+
+    model_config = ConfigDict(from_attributes=True)

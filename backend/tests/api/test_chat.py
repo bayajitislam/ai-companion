@@ -3,12 +3,20 @@ from httpx import AsyncClient
 
 
 @pytest.mark.asyncio
-async def test_start_conversation(client: AsyncClient):
+async def test_start_conversation(client: AsyncClient, db_session):
     # Register & Login User
     await client.post(
         "/api/v1/auth/register",
         json={"email": "chatuser@example.com", "password": "Password123"},
     )
+    from sqlalchemy import select
+    from app.models.user import User
+    res = await db_session.execute(select(User).where(User.email == "chatuser@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    user.is_premium = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "chatuser@example.com", "password": "Password123"},
@@ -54,12 +62,20 @@ async def test_start_conversation(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_send_message_and_receive_ai_response(client: AsyncClient):
+async def test_send_message_and_receive_ai_response(client: AsyncClient, db_session):
     # Setup user & character
     await client.post(
         "/api/v1/auth/register",
         json={"email": "talker@example.com", "password": "Password123"},
     )
+    from sqlalchemy import select
+    from app.models.user import User
+    res = await db_session.execute(select(User).where(User.email == "talker@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    user.is_premium = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "talker@example.com", "password": "Password123"},
@@ -112,9 +128,17 @@ async def test_send_message_and_receive_ai_response(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_message_idempotency_prevents_duplicate_generation(client: AsyncClient):
+async def test_message_idempotency_prevents_duplicate_generation(client: AsyncClient, db_session):
     """Verify sending duplicate message with same idempotency_key returns cached response."""
     await client.post("/api/v1/auth/register", json={"email": "idem@example.com", "password": "Password123"})
+    from sqlalchemy import select
+    from app.models.user import User
+    res = await db_session.execute(select(User).where(User.email == "idem@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    user.is_premium = True
+    await db_session.commit()
+
     login = await client.post("/api/v1/auth/login", json={"email": "idem@example.com", "password": "Password123"})
     token = login.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
@@ -148,15 +172,54 @@ async def test_message_idempotency_prevents_duplicate_generation(client: AsyncCl
 
 
 @pytest.mark.asyncio
-async def test_conversation_user_isolation(client: AsyncClient):
+async def test_conversation_user_isolation(client: AsyncClient, db_session):
+    from sqlalchemy import select
+    from app.models.user import User
+
     # User 1 starts conversation
     await client.post(
         "/api/v1/auth/register",
         json={"email": "owner@example.com", "password": "Password123"},
     )
+    res1 = await db_session.execute(select(User).where(User.email == "owner@example.com"))
+    u1 = res1.scalar_one()
+    u1.is_verified = True
+    u1.is_premium = True
+    await db_session.commit()
+
     u1_login = await client.post(
         "/api/v1/auth/login",
         json={"email": "owner@example.com", "password": "Password123"},
+    )
+    t1 = u1_login.json()["access_token"]
+
+    char_res = await client.post(
+        "/api/v1/characters",
+        json={"name": "PrivChar", "title": "Private", "system_prompt": "Priv", "is_public": False},
+        headers={"Authorization": f"Bearer {t1}"},
+    )
+    char_id = char_res.json()["id"]
+
+    conv_res = await client.post(
+        "/api/v1/conversations",
+        json={"character_id": char_id},
+        headers={"Authorization": f"Bearer {t1}"},
+    )
+    conv_id = conv_res.json()["id"]
+
+    # User 2 tries to access User 1's conversation
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "intruder@example.com", "password": "Password123"},
+    )
+    res2 = await db_session.execute(select(User).where(User.email == "intruder@example.com"))
+    u2 = res2.scalar_one()
+    u2.is_verified = True
+    await db_session.commit()
+
+    u2_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "intruder@example.com", "password": "Password123"},
     )
     t1 = u1_login.json()["access_token"]
 

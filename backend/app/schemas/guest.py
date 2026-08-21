@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -12,6 +12,7 @@ class GuestSessionResponse(BaseModel):
     guest_token: str
     guest_id: uuid.UUID
     featured_character_id: Optional[uuid.UUID] = None
+    featured_character_ids: List[uuid.UUID] = []
     guest_ai_replies_remaining: int = 1
     expires_at: datetime
 

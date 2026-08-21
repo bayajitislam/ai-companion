@@ -13,6 +13,36 @@ from app.schemas.character import CharacterCreate, CharacterResponse, CharacterU
 router = APIRouter()
 
 
+from app.models.favorite import UserFavorite
+
+
+@router.get("/favorites", response_model=List[CharacterResponse])
+async def list_user_favorites(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+) -> Any:
+    """List all custom or public characters favorited by the authenticated user."""
+    query = (
+        select(Character)
+        .join(UserFavorite, Character.id == UserFavorite.character_id)
+        .where(UserFavorite.user_id == current_user.id)
+        .order_by(UserFavorite.created_at.desc())
+    )
+    result = await db.execute(query)
+    characters = result.scalars().all()
+
+    response_list = []
+    for char in characters:
+        eval_res = CharacterAccessPolicy.evaluate(char, user=current_user)
+        char_resp = CharacterResponse.model_validate(char)
+        char_resp.access_code = eval_res["access_code"]
+        char_resp.locked = eval_res["locked"]
+        char_resp.is_favorite = True
+        response_list.append(char_resp)
+
+    return response_list
+
+
 @router.get("", response_model=List[CharacterResponse])
 async def list_characters(
     creator_only: bool = Query(False, description="Filter only characters created by current user"),
@@ -41,12 +71,20 @@ async def list_characters(
     result = await db.execute(query)
     characters = result.scalars().all()
 
+    fav_ids = set()
+    if current_user:
+        fav_result = await db.execute(
+            select(UserFavorite.character_id).where(UserFavorite.user_id == current_user.id)
+        )
+        fav_ids = set(fav_result.scalars().all())
+
     response_list = []
     for char in characters:
         eval_res = CharacterAccessPolicy.evaluate(char, user=current_user)
         char_resp = CharacterResponse.model_validate(char)
         char_resp.access_code = eval_res["access_code"]
         char_resp.locked = eval_res["locked"]
+        char_resp.is_favorite = char.id in fav_ids
         response_list.append(char_resp)
 
     return response_list
@@ -58,20 +96,34 @@ async def create_character(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ) -> Any:
-    """Create a new custom character for the authenticated user."""
+    """Create a new custom character. Only Premium VIP users and Superusers can create custom characters."""
+    if not current_user.is_premium and not current_user.is_superuser:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Premium VIP users can create custom AI companion characters. Upgrade to Premium to create your own companions.",
+        )
+
     # Non-superusers cannot set is_featured or assign GUEST_ALLOWED access_level
     is_featured = char_in.is_featured if current_user.is_superuser else False
     access_level = char_in.access_level
     if not current_user.is_superuser and access_level == "GUEST_ALLOWED":
         access_level = "FREE"
 
+    import json
+    tags_str = json.dumps(char_in.personality_tags) if char_in.personality_tags is not None else None
+
     db_char = Character(
         name=char_in.name,
         title=char_in.title,
+        tagline=char_in.tagline,
         description=char_in.description,
         system_prompt=char_in.system_prompt,
         greeting=char_in.greeting,
         avatar_url=char_in.avatar_url,
+        banner_url=char_in.banner_url,
+        personality_tags=tags_str,
+        relationship_status=char_in.relationship_status,
+        category=char_in.category,
         is_public=char_in.is_public,
         access_level=access_level,
         is_featured=is_featured,
@@ -114,7 +166,59 @@ async def get_character(
     char_resp = CharacterResponse.model_validate(character)
     char_resp.access_code = eval_res["access_code"]
     char_resp.locked = eval_res["locked"]
+
+    if current_user:
+        fav_result = await db.execute(
+            select(UserFavorite).where(
+                UserFavorite.user_id == current_user.id,
+                UserFavorite.character_id == character.id,
+            )
+        )
+        char_resp.is_favorite = fav_result.scalar_one_or_none() is not None
+
     return char_resp
+
+
+@router.post("/{character_id}/favorite")
+async def toggle_favorite_character(
+    character_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+) -> Any:
+    """Toggle favorite status for a character."""
+    result = await db.execute(select(Character).where(Character.id == character_id))
+    character = result.scalar_one_or_none()
+
+    if not character:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
+        )
+
+    fav_query = await db.execute(
+        select(UserFavorite).where(
+            UserFavorite.user_id == current_user.id,
+            UserFavorite.character_id == character.id,
+        )
+    )
+    existing_fav = fav_query.scalar_one_or_none()
+
+    if existing_fav:
+        await db.delete(existing_fav)
+        await db.commit()
+        return {
+            "character_id": str(character_id),
+            "is_favorite": False,
+            "message": f"Removed {character.name} from favorites.",
+        }
+    else:
+        new_fav = UserFavorite(user_id=current_user.id, character_id=character.id)
+        db.add(new_fav)
+        await db.commit()
+        return {
+            "character_id": str(character_id),
+            "is_favorite": True,
+            "message": f"Added {character.name} to favorites.",
+        }
 
 
 @router.put("/{character_id}", response_model=CharacterResponse)
@@ -140,6 +244,10 @@ async def update_character(
         )
 
     update_data = char_in.model_dump(exclude_unset=True)
+
+    if "personality_tags" in update_data and isinstance(update_data["personality_tags"], list):
+        import json
+        update_data["personality_tags"] = json.dumps(update_data["personality_tags"])
 
     # Non-superusers cannot set is_featured or assign GUEST_ALLOWED access_level
     if not current_user.is_superuser:

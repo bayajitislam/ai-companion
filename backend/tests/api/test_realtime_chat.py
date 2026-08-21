@@ -10,12 +10,20 @@ from tests.conftest import override_get_db
 
 
 @pytest.mark.asyncio
-async def test_stream_messages_sse(client: AsyncClient):
+async def test_stream_messages_sse(client: AsyncClient, db_session):
     # Register & Login User
     await client.post(
         "/api/v1/auth/register",
         json={"email": "ssestream@example.com", "password": "Password123"},
     )
+    from sqlalchemy import select
+    from app.models.user import User
+    res = await db_session.execute(select(User).where(User.email == "ssestream@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    user.is_premium = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "ssestream@example.com", "password": "Password123"},
@@ -64,6 +72,22 @@ def test_websocket_chat_streaming():
             json={"email": unique_email, "password": "Password123"},
         )
         assert reg_res.status_code == 201
+
+        # Mark user verified in DB for test
+        import asyncio
+        from sqlalchemy import select
+        from app.models.user import User
+        from tests.conftest import TestingSessionLocal
+
+        async def _verify():
+            async with TestingSessionLocal() as session:
+                res = await session.execute(select(User).where(User.email == unique_email))
+                u = res.scalar_one()
+                u.is_verified = True
+                u.is_premium = True
+                await session.commit()
+
+        asyncio.run(_verify())
 
         # Login user
         login_res = test_client.post(

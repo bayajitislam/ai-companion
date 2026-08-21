@@ -1,5 +1,9 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.user import User
 
 
 @pytest.mark.asyncio
@@ -22,7 +26,7 @@ async def test_register_user(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_register_duplicate_email(client: AsyncClient):
+async def test_register_duplicate_unverified_resends_otp(client: AsyncClient, db_session: AsyncSession):
     payload = {
         "email": "duplicate@example.com",
         "password": "SecretPassword123",
@@ -31,9 +35,20 @@ async def test_register_duplicate_email(client: AsyncClient):
     response1 = await client.post("/api/v1/auth/register", json=payload)
     assert response1.status_code == 201
 
+    # Unverified re-register resends code and succeeds
     response2 = await client.post("/api/v1/auth/register", json=payload)
-    assert response2.status_code == 400
-    assert response2.json()["detail"] == "A user with this email already exists."
+    assert response2.status_code == 201
+
+    # Verify user in DB
+    result = await db_session.execute(select(User).where(User.email == "duplicate@example.com"))
+    user = result.scalar_one()
+    user.is_verified = True
+    await db_session.commit()
+
+    # Once verified, re-register returns 400
+    response3 = await client.post("/api/v1/auth/register", json=payload)
+    assert response3.status_code == 400
+    assert response3.json()["detail"] == "A user with this email already exists."
 
 
 @pytest.mark.asyncio
@@ -47,9 +62,27 @@ async def test_register_disposable_email_rejected(client: AsyncClient):
     assert response.status_code == 422 or response.status_code == 400
 
 
+@pytest.mark.asyncio
+async def test_unverified_login_blocked(client: AsyncClient):
+    await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "unverified@example.com",
+            "password": "MyPassword123",
+            "full_name": "Unverified User",
+        },
+    )
+
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "unverified@example.com", "password": "MyPassword123"},
+    )
+    assert response.status_code == 400
+    assert "activate your account" in response.json()["detail"]
+
 
 @pytest.mark.asyncio
-async def test_login_returns_refresh_token(client: AsyncClient):
+async def test_login_returns_refresh_token(client: AsyncClient, db_session: AsyncSession):
     await client.post(
         "/api/v1/auth/register",
         json={
@@ -58,6 +91,10 @@ async def test_login_returns_refresh_token(client: AsyncClient):
             "full_name": "Login User",
         },
     )
+    result = await db_session.execute(select(User).where(User.email == "login@example.com"))
+    user = result.scalar_one()
+    user.is_verified = True
+    await db_session.commit()
 
     response = await client.post(
         "/api/v1/auth/login",
@@ -71,7 +108,7 @@ async def test_login_returns_refresh_token(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_refresh_token_flow(client: AsyncClient):
+async def test_refresh_token_flow(client: AsyncClient, db_session: AsyncSession):
     await client.post(
         "/api/v1/auth/register",
         json={
@@ -80,6 +117,11 @@ async def test_refresh_token_flow(client: AsyncClient):
             "full_name": "Refresh User",
         },
     )
+    result = await db_session.execute(select(User).where(User.email == "refresh@example.com"))
+    user = result.scalar_one()
+    user.is_verified = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "refresh@example.com", "password": "Password123"},
@@ -115,7 +157,6 @@ async def test_otp_request_and_verification(client: AsyncClient):
     )
     assert req_res.status_code == 200
 
-    # Get user to extract simulated OTP
     # Verify OTP invalid code
     bad_verify = await client.post(
         "/api/v1/auth/verify-otp",
@@ -125,7 +166,7 @@ async def test_otp_request_and_verification(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_forgot_and_reset_password_flow(client: AsyncClient):
+async def test_forgot_and_reset_password_flow(client: AsyncClient, db_session: AsyncSession):
     await client.post(
         "/api/v1/auth/register",
         json={
@@ -134,6 +175,10 @@ async def test_forgot_and_reset_password_flow(client: AsyncClient):
             "full_name": "Reset User",
         },
     )
+    result = await db_session.execute(select(User).where(User.email == "reset@example.com"))
+    user = result.scalar_one()
+    user.is_verified = True
+    await db_session.commit()
 
     # Request reset
     req_res = await client.post(
@@ -151,7 +196,7 @@ async def test_forgot_and_reset_password_flow(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_get_current_user_profile(client: AsyncClient):
+async def test_get_current_user_profile(client: AsyncClient, db_session: AsyncSession):
     await client.post(
         "/api/v1/auth/register",
         json={
@@ -160,6 +205,11 @@ async def test_get_current_user_profile(client: AsyncClient):
             "full_name": "Profile User",
         },
     )
+    result = await db_session.execute(select(User).where(User.email == "profile@example.com"))
+    user = result.scalar_one()
+    user.is_verified = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "profile@example.com", "password": "Password123"},

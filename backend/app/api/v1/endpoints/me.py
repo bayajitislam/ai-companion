@@ -1,20 +1,142 @@
-from typing import Any
-from fastapi import APIRouter, Depends, status
+from datetime import datetime, timezone
+from typing import Any, Optional
+from fastapi import APIRouter, Depends, Header, Query, Request, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user, get_db
+from app.api.deps import get_current_active_user, get_db, get_optional_current_user, get_system_config
+from app.core.quota import get_start_of_day_utc, get_user_daily_quota_status
+from app.models.config import AppConfig
+from app.models.conversation import Conversation
+from app.models.guest import GuestSession
+from app.models.message import Message
 from app.models.user import User
-from app.schemas.user import UserResponse
+from app.schemas.user import UnifiedUserProfileResponse, UserResponse
 
 router = APIRouter()
 
 
-@router.get("/me", response_model=UserResponse)
+@router.get("/me", response_model=UnifiedUserProfileResponse)
 async def get_current_user_profile(
-    current_user: User = Depends(get_current_active_user),
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    x_guest_token: Optional[str] = Header(None, alias="X-Guest-Token"),
+    guest_token: Optional[str] = Query(None),
 ) -> Any:
-    """Fetch current authenticated user profile."""
-    return current_user
+    """Fetch current unified profile & widget status for registered users, guests, or anonymous visitors.
+    
+    Supports:
+    - Registered Users (Bearer Access Token in Authorization Header)
+    - Guest Users (X-Guest-Token Header or guest_token Query Parameter)
+    - Anonymous Fallback (Never crashes; returns guest status and default trial limits)
+    """
+    config = await get_system_config(db)
+    start_of_day = get_start_of_day_utc()
+
+    # 1. Registered Authenticated User Flow
+    if current_user:
+        quota_info = await get_user_daily_quota_status(db, current_user, config)
+
+        # Compute today's estimated AI cost in USD incurred by this user
+        cost_res = await db.execute(
+            select(func.sum(Message.cost_usd))
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .where(
+                Conversation.user_id == current_user.id,
+                Message.sender == "user",
+                Message.created_at >= start_of_day,
+            )
+        )
+        total_cost = cost_res.scalar() or 0.0
+
+        # Check if user converted from a guest session
+        is_converted = current_user.signup_guest_session_id is not None
+
+        return UnifiedUserProfileResponse(
+            id=str(current_user.id),
+            is_guest=False,
+            email=current_user.email,
+            full_name=current_user.full_name or current_user.email.split("@")[0],
+            is_verified=current_user.is_verified,
+            is_premium=current_user.is_premium,
+            is_superuser=current_user.is_superuser,
+            created_at=current_user.created_at,
+            messages_sent_today=quota_info["messages_sent_today"],
+            base_daily_limit=quota_info["base_daily_limit"],
+            bonus_messages_today=quota_info["bonus_messages_today"],
+            total_allowed_today=quota_info["total_allowed_today"],
+            remaining_messages_today=quota_info["remaining_messages_today"],
+            is_unlimited=quota_info["is_unlimited"],
+            estimated_ai_cost_today_usd=round(float(total_cost), 6),
+            rewarded_ads_enabled=quota_info["rewarded_ads_enabled"],
+            rewarded_ad_bonus_per_view=quota_info["rewarded_ad_bonus_per_view"],
+            guest_session_id=str(current_user.signup_guest_session_id) if current_user.signup_guest_session_id else None,
+            is_converted_guest=is_converted,
+        )
+
+    # 2. Guest Session Flow
+    raw_token = x_guest_token or guest_token
+    if raw_token:
+        from app.api.v1.endpoints.guest import hash_guest_token
+        token_hash = hash_guest_token(raw_token)
+        sess_res = await db.execute(
+            select(GuestSession).where(GuestSession.guest_token_hash == token_hash)
+        )
+        guest_session = sess_res.scalar_one_or_none()
+
+        if guest_session:
+            guest_limit = config.guest_ai_replies_limit if config else 1
+            replies_used = guest_session.ai_replies_used
+            remaining = max(0, guest_limit - replies_used)
+
+            return UnifiedUserProfileResponse(
+                id=str(guest_session.id),
+                is_guest=True,
+                email=None,
+                full_name="Guest User",
+                is_verified=False,
+                is_premium=False,
+                is_superuser=False,
+                created_at=guest_session.created_at,
+                messages_sent_today=replies_used,
+                base_daily_limit=guest_limit,
+                bonus_messages_today=0,
+                total_allowed_today=guest_limit,
+                remaining_messages_today=remaining,
+                is_unlimited=False,
+                estimated_ai_cost_today_usd=0.0,
+                rewarded_ads_enabled=config.rewarded_ads_enabled if config else True,
+                rewarded_ad_bonus_per_view=config.rewarded_ad_bonus_messages if config else 5,
+                guest_token=raw_token,
+                guest_session_id=str(guest_session.id),
+                is_converted_guest=guest_session.converted_user_id is not None,
+            )
+
+    # 3. Anonymous Unauthenticated Fallback Flow
+    guest_limit = config.guest_ai_replies_limit if config else 1
+    return UnifiedUserProfileResponse(
+        id="anonymous_guest",
+        is_guest=True,
+        email=None,
+        full_name="Guest User",
+        is_verified=False,
+        is_premium=False,
+        is_superuser=False,
+        created_at=None,
+        messages_sent_today=0,
+        base_daily_limit=guest_limit,
+        bonus_messages_today=0,
+        total_allowed_today=guest_limit,
+        remaining_messages_today=guest_limit,
+        is_unlimited=False,
+        estimated_ai_cost_today_usd=0.0,
+        rewarded_ads_enabled=config.rewarded_ads_enabled if config else True,
+        rewarded_ad_bonus_per_view=config.rewarded_ad_bonus_messages if config else 5,
+        guest_token=None,
+        guest_session_id=None,
+        is_converted_guest=False,
+    )
 
 
 @router.delete("/me", status_code=status.HTTP_200_OK)

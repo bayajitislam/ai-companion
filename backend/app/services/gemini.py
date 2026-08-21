@@ -59,7 +59,7 @@ def generate_companion_response(
         future = asyncio.run_coroutine_threadsafe(
             generate_companion_ai_response(
                 provider="gemini",
-                model_name="gemini-3.5-flash",
+                model_name="gemini-2.5-flash",
                 system_prompt=system_prompt,
                 character_name=character_name,
                 message_history=message_history,
@@ -73,7 +73,7 @@ def generate_companion_response(
         return asyncio.run(
             generate_companion_ai_response(
                 provider="gemini",
-                model_name="gemini-3.5-flash",
+                model_name="gemini-2.5-flash",
                 system_prompt=system_prompt,
                 character_name=character_name,
                 message_history=message_history,
@@ -93,7 +93,7 @@ async def generate_companion_response_stream(
     """Delegates streaming response generation to unified AI Gateway Service."""
     async for chunk in generate_companion_ai_response_stream(
         provider="gemini",
-        model_name="gemini-3.5-flash",
+        model_name="gemini-2.5-flash",
         system_prompt=system_prompt,
         character_name=character_name,
         message_history=message_history,

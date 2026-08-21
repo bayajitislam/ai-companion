@@ -128,7 +128,7 @@ async def test_user_a_cannot_modify_or_delete_user_b_character(client: AsyncClie
 @pytest.mark.asyncio
 async def test_non_superuser_cannot_make_character_featured(client: AsyncClient, db_session):
     """Verify non-superuser cannot set is_featured or GUEST_ALLOWED access level."""
-    user = User(email="non_super_feat@example.com", hashed_password="pw", is_active=True, is_superuser=False)
+    user = User(email="non_super_feat@example.com", hashed_password="pw", is_active=True, is_superuser=False, is_premium=True)
     db_session.add(user)
     await db_session.commit()
     await db_session.refresh(user)

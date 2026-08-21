@@ -20,12 +20,19 @@ async def test_get_public_config(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_create_report(client: AsyncClient):
+async def test_create_report(client: AsyncClient, db_session):
     # Register & Login User
     await client.post(
         "/api/v1/auth/register",
         json={"email": "reporter@example.com", "password": "Password123"},
     )
+    from sqlalchemy import select
+    from app.models.user import User
+    res = await db_session.execute(select(User).where(User.email == "reporter@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "reporter@example.com", "password": "Password123"},
@@ -48,12 +55,19 @@ async def test_create_report(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_delete_user_account(client: AsyncClient):
+async def test_delete_user_account(client: AsyncClient, db_session):
     # Register & Login
     await client.post(
         "/api/v1/auth/register",
         json={"email": "tobedeleted@example.com", "password": "Password123"},
     )
+    from sqlalchemy import select
+    from app.models.user import User
+    res = await db_session.execute(select(User).where(User.email == "tobedeleted@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "tobedeleted@example.com", "password": "Password123"},
@@ -66,18 +80,26 @@ async def test_delete_user_account(client: AsyncClient):
     assert del_res.status_code == 200
     assert "deleted" in del_res.json()["message"]
 
-    # Verify user profile no longer exists
+    # Verify user profile falls back to guest session status after deletion
     profile_res = await client.get("/api/v1/me", headers=headers)
-    assert profile_res.status_code == 404 or profile_res.status_code == 401
+    assert profile_res.status_code == 200
+    assert profile_res.json()["is_guest"] is True
 
 
 @pytest.mark.asyncio
-async def test_admin_permissions_guard(client: AsyncClient):
+async def test_admin_permissions_guard(client: AsyncClient, db_session):
     # Regular non-superuser
     await client.post(
         "/api/v1/auth/register",
         json={"email": "regular@example.com", "password": "Password123"},
     )
+    from sqlalchemy import select
+    from app.models.user import User
+    res = await db_session.execute(select(User).where(User.email == "regular@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    await db_session.commit()
+
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": "regular@example.com", "password": "Password123"},

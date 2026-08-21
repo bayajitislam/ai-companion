@@ -8,10 +8,10 @@ from app.core.security import create_access_token
 
 
 @pytest.mark.asyncio
-async def test_set_featured_character_clears_previous_featured(
+async def test_set_featured_character_preserves_multiple_featured(
     client: AsyncClient, db_session: AsyncSession
 ):
-    """Verify that setting a new character as featured automatically clears is_featured on previous characters."""
+    """Verify that setting a character as featured allows multiple featured waifus to coexist."""
     # Seed superuser
     admin = User(
         email="admin_featured_test@example.com",
@@ -61,7 +61,8 @@ async def test_set_featured_character_clears_previous_featured(
     await db_session.refresh(char_a)
     await db_session.refresh(char_b)
 
-    assert char_a.is_featured is False
+    # Both characters remain featured
+    assert char_a.is_featured is True
     assert char_b.is_featured is True
 
     # Cleanup

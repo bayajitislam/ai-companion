@@ -55,22 +55,23 @@ async def create_guest_session(
 
     guest_replies_limit = app_config.guest_ai_replies_limit if app_config else 1
 
-    # Locate active featured guest waifu character
+    # Locate active featured guest waifu characters
     feat_result = await db.execute(
         select(Character).where(
             Character.is_featured == True, Character.is_active == True
         )
     )
-    featured_character = feat_result.scalar_one_or_none()
+    featured_characters = feat_result.scalars().all()
 
-    # Fallback to first active public character if no featured waifu is explicitly assigned
-    if not featured_character:
+    # Fallback to active public characters if no featured waifu is explicitly assigned
+    if not featured_characters:
         fallback_result = await db.execute(
             select(Character).where(Character.is_public == True, Character.is_active == True)
         )
-        featured_character = fallback_result.scalars().first()
+        featured_characters = fallback_result.scalars().all()
 
-    featured_char_id = featured_character.id if featured_character else None
+    featured_char_ids = [c.id for c in featured_characters]
+    featured_char_id = featured_char_ids[0] if featured_char_ids else None
 
     # Generate secure non-sensitive guest token
     raw_guest_token = f"gst_{uuid.uuid4().hex}_{secrets.token_urlsafe(16)}"
@@ -97,6 +98,7 @@ async def create_guest_session(
         guest_token=raw_guest_token,
         guest_id=guest_session.id,
         featured_character_id=featured_char_id,
+        featured_character_ids=featured_char_ids,
         guest_ai_replies_remaining=max(0, guest_replies_limit - guest_session.ai_replies_used),
         expires_at=guest_session.expires_at,
     )

@@ -94,11 +94,8 @@ async def update_character_by_admin(
         if not target_active:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Disabled or inactive characters cannot be set as the featured guest waifu.",
+                detail="Disabled or inactive characters cannot be set as a featured guest waifu.",
             )
-        await db.execute(
-            update(Character).where(Character.id != character_id).values(is_featured=False)
-        )
 
     for field, value in update_data.items():
         setattr(character, field, value)

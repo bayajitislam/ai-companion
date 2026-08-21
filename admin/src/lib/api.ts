@@ -1,12 +1,6 @@
 import axios from "axios";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
-
-if (typeof window !== "undefined" && !API_BASE_URL) {
-  console.error(
-    "[API_CONFIG_ERROR]: NEXT_PUBLIC_API_BASE_URL environment variable is not configured. Server is unreachable."
-  );
-}
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1").trim();
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
@@ -16,11 +10,6 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  if (!API_BASE_URL && typeof window !== "undefined") {
-    console.error(
-      "[API_CONFIG_ERROR]: Unable to send request. NEXT_PUBLIC_API_BASE_URL is missing in environment variables. Server is unreachable."
-    );
-  }
   if (typeof window !== "undefined") {
     const token = localStorage.getItem("admin_token");
     if (token) {
@@ -33,11 +22,7 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (!API_BASE_URL) {
-      console.error(
-        "[API_CONFIG_ERROR]: Server is unreachable. NEXT_PUBLIC_API_BASE_URL environment variable is missing."
-      );
-    } else if (!error.response && error.message === "Network Error") {
+    if (!error.response && error.message === "Network Error") {
       console.warn(
         `[API_NETWORK_NOTICE]: FastAPI backend server is unreachable at ${API_BASE_URL}. Check backend service status.`
       );
@@ -53,6 +38,10 @@ export interface AppConfig {
   ad_interstitial_unit_id: string;
   ad_rewarded_unit_id: string;
   max_daily_free_messages: number;
+  rewarded_ad_bonus_messages?: number;
+  rewarded_ads_enabled?: boolean;
+  vip_limits_enabled?: boolean;
+  vip_daily_ai_limit?: number;
   maintenance_mode: boolean;
 
   // AI Emergency Controls
@@ -185,10 +174,14 @@ export interface Character {
   id: string;
   name: string;
   title: string;
+  tagline?: string;
   description?: string;
   system_prompt: string;
   greeting?: string;
   avatar_url?: string;
+  banner_url?: string;
+  personality_tags?: string[];
+  relationship_status?: string;
   category: string;
   is_public: boolean;
   access_level?: string;

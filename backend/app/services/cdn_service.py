@@ -13,17 +13,18 @@ UPLOAD_DIR = os.path.join(os.getcwd(), "uploads", "avatars")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
-def upload_avatar_to_cdn(
+def upload_media_to_cdn(
     file_bytes: bytes,
     original_filename: str,
+    folder: str = "ai_companion_media",
     config: Optional[AppConfig] = None,
 ) -> str:
-    """Upload companion avatar to Cloudinary CDN or fallback to local static storage."""
+    """Upload image or animated GIF to Cloudinary CDN or fallback to local static storage."""
     ext = os.path.splitext(original_filename)[1].lower()
     if ext not in [".png", ".jpg", ".jpeg", ".webp", ".gif"]:
-        ext = ".webp"
+        ext = ".png"
 
-    unique_filename = f"avatar_{uuid.uuid4().hex[:12]}{ext}"
+    unique_filename = f"media_{uuid.uuid4().hex[:12]}{ext}"
 
     # 1. Cloudinary CDN Upload (if configured)
     if config and config.cloudinary_cloud_name and config.cloudinary_api_key and config.cloudinary_api_secret:
@@ -35,15 +36,18 @@ def upload_avatar_to_cdn(
                 secure=True,
             )
 
-            res = cloudinary.uploader.upload(
-                file_bytes,
-                folder="ai_companion_avatars",
-                public_id=f"avatar_{uuid.uuid4().hex[:12]}",
-                overwrite=True,
-                resource_type="image",
-                format="webp",
-                transformation=[{"width": 400, "height": 400, "crop": "fill", "gravity": "face"}],
-            )
+            upload_kwargs = {
+                "folder": folder,
+                "public_id": f"media_{uuid.uuid4().hex[:12]}",
+                "overwrite": True,
+                "resource_type": "image",
+            }
+            # For non-GIF static images, optimize with webp format
+            if ext != ".gif":
+                upload_kwargs["format"] = "webp"
+                upload_kwargs["transformation"] = [{"width": 800, "height": 800, "crop": "limit"}]
+
+            res = cloudinary.uploader.upload(file_bytes, **upload_kwargs)
 
             if "secure_url" in res:
                 return res["secure_url"]
@@ -56,3 +60,17 @@ def upload_avatar_to_cdn(
         f.write(file_bytes)
 
     return f"http://localhost:8000/static/uploads/avatars/{unique_filename}"
+
+
+def upload_avatar_to_cdn(
+    file_bytes: bytes,
+    original_filename: str,
+    config: Optional[AppConfig] = None,
+) -> str:
+    """Upload companion avatar to Cloudinary CDN or fallback to local static storage."""
+    return upload_media_to_cdn(
+        file_bytes=file_bytes,
+        original_filename=original_filename,
+        folder="ai_companion_avatars",
+        config=config,
+    )

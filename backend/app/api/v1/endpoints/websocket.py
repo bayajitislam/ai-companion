@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_db, get_system_config
 from app.core.character_access import CharacterAccessPolicy
 from app.core.config import settings
-from app.core.quota import check_global_ai_capacity
+from app.core.quota import check_global_ai_capacity, get_user_daily_quota_status
 from app.models.character import Character
 from app.models.conversation import Conversation
 from app.models.message import Message
@@ -114,27 +114,14 @@ async def websocket_chat_endpoint(
                 )
                 continue
 
-            # Check Authenticated Free User Daily Quota
-            if not user.is_premium and not user.is_superuser:
-                now_utc = datetime.now(timezone.utc)
-                start_of_day = datetime(now_utc.year, now_utc.month, now_utc.day, tzinfo=timezone.utc)
-                daily_count = (
-                    await db.execute(
-                        select(func.count(Message.id))
-                        .join(Conversation, Message.conversation_id == Conversation.id)
-                        .where(
-                            Conversation.user_id == user.id,
-                            Message.sender == "user",
-                            Message.created_at >= start_of_day,
-                        )
-                    )
-                ).scalar() or 0
-
-                if daily_count >= config.max_daily_free_messages:
+            # Check User Daily Quota (Free & VIP)
+            if not user.is_superuser:
+                status_info = await get_user_daily_quota_status(db, user, config)
+                if not status_info["is_unlimited"] and status_info["messages_sent_today"] >= status_info["total_allowed_today"]:
                     await websocket.send_json(
                         {
                             "type": "error",
-                            "message": f"Daily free AI message limit reached ({config.max_daily_free_messages}/{config.max_daily_free_messages}). Upgrade to VIP.",
+                            "message": f"Daily AI message limit reached ({status_info['messages_sent_today']}/{status_info['total_allowed_today']}). Watch a rewarded ad or upgrade to VIP.",
                         }
                     )
                     continue
@@ -171,18 +158,23 @@ async def websocket_chat_endpoint(
 
             # 3. Stream AI response chunks token-by-token over WebSocket
             full_chunks = []
-            async for chunk in generate_companion_ai_response_stream(
-                provider=provider,
-                model_name=model_name,
-                system_prompt=conv.character.system_prompt,
-                character_name=conv.character.name,
-                message_history=message_history,
-                user_message=user_text,
-                memory_summary=conv.summary,
-                config=config,
-            ):
-                full_chunks.append(chunk)
-                await websocket.send_json({"type": "chunk", "content": chunk})
+            try:
+                async for chunk in generate_companion_ai_response_stream(
+                    provider=provider,
+                    model_name=model_name,
+                    system_prompt=conv.character.system_prompt,
+                    character_name=conv.character.name,
+                    message_history=message_history,
+                    user_message=user_text,
+                    memory_summary=conv.summary,
+                    config=config,
+                ):
+                    full_chunks.append(chunk)
+                    await websocket.send_json({"type": "chunk", "content": chunk})
+            except Exception as stream_err:
+                error_fallback = "Server is currently experiencing high traffic. Please try again in a few seconds."
+                full_chunks.append(error_fallback)
+                await websocket.send_json({"type": "chunk", "content": error_fallback})
 
             full_response = "".join(full_chunks)
             in_tokens = (len(user_text) + len(conv.character.system_prompt)) // 4

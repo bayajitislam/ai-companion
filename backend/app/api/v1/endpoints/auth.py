@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Union
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +28,7 @@ from app.schemas.user import (
     ResetPasswordRequest,
     UserCreate,
     UserLogin,
+    UserRegisterResponse,
     UserResponse,
 )
 from app.services.email import send_otp_email
@@ -45,22 +46,42 @@ def ensure_utc(dt: datetime) -> datetime:
 
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=UserRegisterResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/minute")
 async def register_user(
     request: Request,
     user_in: UserCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Register a new user account."""
+    """Register a new user account and send verification code."""
     clean_email = user_in.email.strip().lower()
     result = await db.execute(select(User).where(func.lower(User.email) == clean_email))
     existing_user = result.scalar_one_or_none()
+
+    otp_code = generate_otp_code()
+    now_utc = datetime.now(timezone.utc)
+    hashed_otp = hash_otp(otp_code)
+    otp_exp = now_utc + timedelta(minutes=10)
+
     if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A user with this email already exists.",
-        )
+        if existing_user.is_verified:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A user with this email already exists.",
+            )
+        # Unverified user registering again -> update password/info and resend code
+        existing_user.hashed_password = get_password_hash(user_in.password)
+        if user_in.full_name:
+            existing_user.full_name = user_in.full_name
+        existing_user.otp_code = hashed_otp
+        existing_user.otp_expires_at = otp_exp
+        await db.commit()
+        await db.refresh(existing_user)
+
+        config = await get_system_config(db)
+        background_tasks.add_task(send_otp_email, to_email=existing_user.email, otp_code=otp_code, config=config)
+        return existing_user
 
     signup_guest_session_id = None
     guest_session = None
@@ -81,6 +102,8 @@ async def register_user(
         full_name=user_in.full_name,
         is_verified=False,
         signup_guest_session_id=signup_guest_session_id,
+        otp_code=hashed_otp,
+        otp_expires_at=otp_exp,
     )
     db.add(user)
     await db.commit()
@@ -99,6 +122,9 @@ async def register_user(
         )
         db.add(analytics_ev)
         await db.commit()
+
+    config = await get_system_config(db)
+    background_tasks.add_task(send_otp_email, to_email=user.email, otp_code=otp_code, config=config)
 
     return user
 
@@ -119,6 +145,12 @@ async def login(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Incorrect email or password.",
+        )
+
+    if not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You need to activate your account. Please verify your email code.",
         )
 
     if not user.is_active:
@@ -152,6 +184,12 @@ async def login_access_token(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Incorrect email or password.",
+        )
+
+    if not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You need to activate your account. Please verify your email code.",
         )
 
     if not user.is_active:
@@ -285,6 +323,7 @@ async def get_current_user_profile(
 async def request_email_otp(
     request: Request,
     body: OTPRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     """Request a 6-digit email OTP verification code."""
@@ -304,11 +343,7 @@ async def request_email_otp(
     await db.commit()
 
     config = await get_system_config(db)
-    await send_otp_email(
-        to_email=user.email,
-        otp_code=otp_code,
-        config=config,
-    )
+    background_tasks.add_task(send_otp_email, to_email=user.email, otp_code=otp_code, config=config)
 
     return {"message": "If an account with that email exists, a verification code has been sent."}
 
@@ -345,7 +380,15 @@ async def verify_email_otp(
     user.otp_expires_at = None
     await db.commit()
 
-    return {"message": "Email address verified successfully."}
+    access_token = create_access_token(subject=user.id)
+    refresh_token = create_refresh_token(subject=user.id)
+
+    return {
+        "message": "Email address verified successfully.",
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+    }
 
 
 @router.post("/forgot-password")
@@ -353,10 +396,11 @@ async def verify_email_otp(
 async def forgot_password(
     request: Request,
     body: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     """Initiate password reset via OTP."""
-    return await request_email_otp(request=request, body=OTPRequest(email=body.email), db=db)
+    return await request_email_otp(request=request, body=OTPRequest(email=body.email), background_tasks=background_tasks, db=db)
 
 
 @router.post("/reset-password")

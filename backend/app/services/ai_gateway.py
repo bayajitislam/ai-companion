@@ -97,8 +97,11 @@ async def generate_companion_ai_response(
                 temperature=0.7,
             )
 
-            # Try requested model, with automatic fallback list
-            candidate_models = [model, "gemini-3.5-flash", "gemini-flash-latest"]
+            # Try requested model, with valid automatic fallback list
+            if model in ["gemini-3.5-flash", "gemini-flash-latest"]:
+                model = "gemini-2.5-flash"
+
+            candidate_models = [model, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
             # Deduplicate preserving order
             target_models = list(dict.fromkeys(candidate_models))
 
@@ -108,8 +111,6 @@ async def generate_companion_ai_response(
 
             for m in target_models:
                 try:
-                    # Run the blocking Gemini SDK call in a thread pool to avoid
-                    # blocking the FastAPI event loop during AI inference.
                     response = await asyncio.to_thread(
                         client.models.generate_content,
                         model=m,
@@ -143,20 +144,42 @@ async def generate_companion_ai_response(
                 "cost_usd": cost,
             }
         except Exception as e:
-            logger.exception(f"Gemini AI API Call Failed: {e}. Falling back to dev responder.")
+            logger.exception(f"Gemini AI API Call Failed: {e}.")
+            # Log error in DB & send admin email alert
             try:
                 from app.db.session import AsyncSessionLocal
+                from app.services.email import send_system_error_alert_email
                 from app.services.telemetry import log_system_error
                 async with AsyncSessionLocal() as session:
                     await log_system_error(
                         db=session,
-                        error_type="ai_quota_error",
-                        severity="warning" if settings.ENVIRONMENT == "development" else "critical",
+                        error_type="ai_quota_exceeded" if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) else "ai_provider_error",
+                        severity="critical",
                         source=f"AI Gateway ({provider}/{model})",
-                        message=f"Gemini AI API error: {str(e)}",
+                        message=f"Gemini AI error: {str(e)}",
                     )
+                asyncio.create_task(
+                    send_system_error_alert_email(
+                        error_type="AI Quota Exhausted (429 Rate Limit)" if "429" in str(e) else "AI Provider Failure",
+                        severity="critical",
+                        source=f"AI Gateway ({provider}/{model})",
+                        message=str(e),
+                        config=config,
+                    )
+                )
             except Exception:
                 pass
+
+            # Friendly user fallback response so user is never left hanging
+            busy_msg = f"I'm experiencing high server traffic right now! Please try again in a few seconds. (Ref: {character_name})"
+            return {
+                "content": busy_msg,
+                "input_tokens": 10,
+                "output_tokens": 20,
+                "tokens_used": 30,
+                "model_used": f"{model} (Server Busy)",
+                "cost_usd": 0.0,
+            }
 
     # 2. OPENAI / DEEPSEEK / OPENROUTER OPENAI-COMPATIBLE PROVIDER
     if provider in ["openai", "deepseek", "openrouter", "kimi"] and api_key and api_key != SECRET_MASK:
@@ -288,7 +311,10 @@ async def generate_companion_ai_response_stream(
                 temperature=0.7,
             )
 
-            candidate_models = [model, "gemini-3.5-flash", "gemini-flash-latest"]
+            if model in ["gemini-3.5-flash", "gemini-flash-latest"]:
+                model = "gemini-2.5-flash"
+
+            candidate_models = [model, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
             target_models = list(dict.fromkeys(candidate_models))
 
             stream_success = False
@@ -345,6 +371,33 @@ async def generate_companion_ai_response_stream(
                 raise last_err or Exception("All Gemini streaming fallbacks failed.")
         except Exception as e:
             logger.exception(f"Gemini Streaming Failed: {e}.")
+            # Log error in DB & send admin email alert
+            try:
+                from app.db.session import AsyncSessionLocal
+                from app.services.email import send_system_error_alert_email
+                from app.services.telemetry import log_system_error
+                async with AsyncSessionLocal() as session:
+                    await log_system_error(
+                        db=session,
+                        error_type="ai_quota_exceeded" if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) else "ai_provider_error",
+                        severity="critical",
+                        source=f"AI Streaming Gateway ({provider}/{model})",
+                        message=f"Gemini Streaming error: {str(e)}",
+                    )
+                asyncio.create_task(
+                    send_system_error_alert_email(
+                        error_type="AI Quota Exhausted (429 Rate Limit)" if "429" in str(e) else "AI Streaming Provider Failure",
+                        severity="critical",
+                        source=f"AI Streaming Gateway ({provider}/{model})",
+                        message=str(e),
+                        config=config,
+                    )
+                )
+            except Exception:
+                pass
+
+            yield f"I'm experiencing high server traffic right now! Please try again in a few seconds. (Ref: {character_name})"
+            return
 
     # PRODUCTION SAFETY CHECK: Prevent silent dev streaming fallbacks in production environment
     if settings.ENVIRONMENT.lower() in ["production", "prod"]:

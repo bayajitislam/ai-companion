@@ -12,17 +12,31 @@ from app.core.config import settings
 from app.core.ip_guard import IPGuardMiddleware
 from app.core.rate_limit import limiter
 
+from contextlib import asynccontextmanager
+
 logger = logging.getLogger("app.main")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        from sqlalchemy import text
+        from app.db.session import AsyncSessionLocal
+        async with AsyncSessionLocal() as session:
+            await session.execute(text("SELECT 1"))
+        logger.info("Database connection pool pre-warmed successfully.")
+    except Exception as e:
+        logger.warning(f"Database pre-warm warning: {e}")
+    yield
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
-
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
 @app.exception_handler(Exception)

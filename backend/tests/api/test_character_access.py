@@ -114,7 +114,7 @@ async def test_normal_user_cannot_create_featured_character(
 ):
     """Verify normal user attempting to create featured character has is_featured sanitized to False."""
     from app.core.security import create_access_token
-    user = User(email="creator_access@example.com", hashed_password="pw", is_active=True, is_premium=False)
+    user = User(email="creator_access@example.com", hashed_password="pw", is_active=True, is_premium=True)
     db_session.add(user)
     await db_session.commit()
     await db_session.refresh(user)

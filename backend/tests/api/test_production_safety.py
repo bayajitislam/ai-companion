@@ -92,6 +92,7 @@ def test_prod_config_fails_when_postgres_password_insecure():
             SECRET_KEY="a_very_long_and_secure_random_production_secret_key_12345",
             POSTGRES_PASSWORD="change_me",
             FIRST_SUPERUSER_PASSWORD="SuperAdminPassword999!",
+            DATABASE_URL="",
         )
     assert "PRODUCTION ERROR" in str(exc.value)
     assert "POSTGRES_PASSWORD" in str(exc.value)

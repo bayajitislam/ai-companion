@@ -26,10 +26,16 @@ TestingSessionLocal = async_sessionmaker(
 
 
 @pytest.fixture(autouse=True)
-async def setup_db():
+async def setup_db(monkeypatch):
     # Disable rate limiting during test execution
     if hasattr(app.state, "limiter"):
         app.state.limiter.enabled = False
+
+    async def mock_send_otp_email(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr("app.services.email.send_otp_email", mock_send_otp_email)
+    monkeypatch.setattr("app.api.v1.endpoints.auth.send_otp_email", mock_send_otp_email)
 
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

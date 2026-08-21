@@ -43,6 +43,18 @@ class AppConfig(Base):
     max_daily_free_messages: Mapped[int] = mapped_column(
         Integer, default=50, nullable=False
     )
+    rewarded_ad_bonus_messages: Mapped[int] = mapped_column(
+        Integer, default=5, nullable=False
+    )
+    rewarded_ads_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    vip_limits_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    vip_daily_ai_limit: Mapped[int] = mapped_column(
+        Integer, default=1000, nullable=False
+    )
     maintenance_mode: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
