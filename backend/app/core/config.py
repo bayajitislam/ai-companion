@@ -1,4 +1,4 @@
-from typing import Any, List, Union
+from typing import Any, List, Optional, Union
 
 from pydantic import AnyHttpUrl, EmailStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # Trusted Proxies & Reverse Proxy Security Validation
     TRUSTED_PROXIES: List[str] = ["127.0.0.1", "::1", "testclient"]
     TRUST_ALL_PROXIES: bool = False
+
+    # RevenueCat Integration
+    REVENUECAT_WEBHOOK_SECRET: Optional[str] = None
 
     # Database
     POSTGRES_SERVER: str = "localhost"

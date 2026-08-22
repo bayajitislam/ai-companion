@@ -13,6 +13,7 @@ import {
   LogOut,
   Bot,
   MessageSquare,
+  BookOpen,
   X,
 } from "lucide-react";
 
@@ -42,6 +43,12 @@ const navSections = [
     items: [
       { name: "Remote Config",      href: "/config", icon: Settings },
       { name: "Security & Audit",   href: "/logs",   icon: ShieldCheck },
+    ],
+  },
+  {
+    title: "Documentation",
+    items: [
+      { name: "Payments & RevenueCat", href: "/docs/revenuecat", icon: BookOpen },
     ],
   },
 ];
