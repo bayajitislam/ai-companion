@@ -28,9 +28,9 @@ class AppConfigBase(BaseModel):
 
     # Model Routing
     free_user_provider: str = "gemini"
-    free_user_model: str = "gemini-3.5-flash"
+    free_user_model: str = "gemini-3.6-flash"
     vip_user_provider: str = "gemini"
-    vip_user_model: str = "gemini-3.5-flash"
+    vip_user_model: str = "gemini-3.6-flash"
 
     updated_at: datetime
 

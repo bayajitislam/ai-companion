@@ -34,6 +34,24 @@ MODEL_PRICING: Dict[str, Dict[str, float]] = {
 }
 
 
+GEMINI_MODEL_ALIASES: Dict[str, str] = {
+    "gemini-1.5-flash": "gemini-3.6-flash",
+    "gemini-1.5-flash-latest": "gemini-3.6-flash",
+    "gemini-2.0-flash": "gemini-3.6-flash",
+    "gemini-2.5-flash": "gemini-3.6-flash",
+    "gemini-1.0-pro": "gemini-3.6-flash",
+    "gemini-2.5-pro": "gemini-3.7-flash",
+}
+
+
+def normalize_gemini_model(model_name: str) -> str:
+    """Normalize deprecated or legacy Gemini model names to active working identifiers."""
+    if not model_name or not isinstance(model_name, str):
+        return "gemini-3.6-flash"
+    clean_name = model_name.strip().lower()
+    return GEMINI_MODEL_ALIASES.get(clean_name, clean_name or "gemini-3.6-flash")
+
+
 def calculate_ai_cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
     """Calculate exact USD cost for input and output tokens for a given AI model."""
     model_key = model_name.lower()
@@ -55,7 +73,7 @@ async def generate_companion_ai_response(
 ) -> Dict[str, Any]:
     """Generate companion response using selected Provider (Gemini, OpenAI, DeepSeek, OpenRouter)."""
     provider = (provider or "gemini").lower()
-    model = model_name or "gemini-3.5-flash"
+    model = normalize_gemini_model(model_name)
 
     instruction = f"{SYSTEM_SAFETY_PREAMBLE}You are roleplaying as {character_name}. {system_prompt}"
     if memory_summary:
@@ -97,11 +115,7 @@ async def generate_companion_ai_response(
                 temperature=0.7,
             )
 
-            # Try requested model, with valid automatic fallback list
-            if model in ["gemini-3.5-flash", "gemini-flash-latest"]:
-                model = "gemini-2.5-flash"
-
-            candidate_models = [model, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+            candidate_models = [model, "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest"]
             # Deduplicate preserving order
             target_models = list(dict.fromkeys(candidate_models))
 
@@ -272,7 +286,7 @@ async def generate_companion_ai_response_stream(
 ) -> AsyncGenerator[str, None]:
     """Yield AI companion response chunks token-by-token using Gemini or OpenAI/DeepSeek API."""
     provider = (provider or "gemini").lower()
-    model = model_name or "gemini-3.5-flash"
+    model = normalize_gemini_model(model_name)
 
     instruction = f"{SYSTEM_SAFETY_PREAMBLE}You are roleplaying as {character_name}. {system_prompt}"
     if memory_summary:
@@ -311,10 +325,7 @@ async def generate_companion_ai_response_stream(
                 temperature=0.7,
             )
 
-            if model in ["gemini-3.5-flash", "gemini-flash-latest"]:
-                model = "gemini-2.5-flash"
-
-            candidate_models = [model, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+            candidate_models = [model, "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest"]
             target_models = list(dict.fromkeys(candidate_models))
 
             stream_success = False
