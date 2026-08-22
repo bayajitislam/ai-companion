@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_optional_current_user
+from app.api.deps import AuthContext, get_optional_current_auth_context, get_optional_current_user
 from app.core.rate_limit import limiter
 from app.core.security import create_guest_access_token
 from app.db.session import get_db
@@ -18,8 +18,6 @@ from app.models.guest import AnalyticsEvent, GuestSession
 from app.models.user import User
 from app.schemas.guest import (
     AnalyticsEventCreate,
-    GuestChatRequest,
-    GuestChatResponse,
     GuestSessionCreate,
     GuestSessionResponse,
 )
@@ -164,133 +162,7 @@ async def create_guest_session(
     )
 
 
-@router.post("/chat", response_model=GuestChatResponse)
-@limiter.limit("10/minute")
-async def guest_chat(
-    request: Request,
-    req: GuestChatRequest,
-    db: AsyncSession = Depends(get_db),
-):
-    """Anonymous guest chat endpoint with limited waifu AI reply quota."""
-    config_result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
-    app_config = config_result.scalar_one_or_none()
 
-    if app_config and not app_config.guest_experience_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Guest experience is currently disabled. Please register or log in.",
-            headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
-        )
-
-    if app_config and not app_config.ai_generation_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="AI generation service is temporarily paused by administrator.",
-        )
-
-    from app.core.quota import check_global_ai_capacity
-    if app_config and await check_global_ai_capacity(db, app_config):
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Global daily AI capacity limit reached. Please try again tomorrow.",
-        )
-
-    guest_replies_limit = app_config.guest_ai_replies_limit if app_config else 1
-
-    # Hash guest token & find session with DB row lock for atomic concurrency control
-    token_hash = hash_guest_token(req.guest_token)
-    session_result = await db.execute(
-        select(GuestSession)
-        .where(GuestSession.guest_token_hash == token_hash)
-        .with_for_update()
-    )
-    guest_session = session_result.scalar_one_or_none()
-
-    if not guest_session:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired guest token. Please start a new guest session.",
-        )
-
-    now = datetime.now(timezone.utc)
-    expires_at = guest_session.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-
-    if expires_at < now:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Guest session expired. Please register to continue.",
-            headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
-        )
-
-    # Check character restriction
-    char_result = await db.execute(
-        select(Character).where(Character.id == req.character_id)
-    )
-    character = char_result.scalar_one_or_none()
-
-    if not character or not character.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Character not found or inactive.",
-        )
-
-    if not character.is_featured and character.access_level != "GUEST_ALLOWED":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Registration required to chat with this character. Please register or log in.",
-            headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
-        )
-
-    # Quota check
-    if guest_session.ai_replies_used >= guest_replies_limit:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail="Guest trial reply limit reached. Please register or log in to unlock unlimited conversations.",
-            headers={"X-Error-Code": "GUEST_QUOTA_EXCEEDED"},
-        )
-
-    # Generate AI response
-    try:
-        from app.services.ai_gateway import generate_companion_ai_response
-        ai_res = await generate_companion_ai_response(
-            provider=app_config.free_user_provider if app_config else "gemini",
-            model_name=app_config.free_user_model if app_config else "gemini-3.5-flash",
-            system_prompt=character.system_prompt,
-            character_name=character.name,
-            message_history=[],
-            user_message=req.message,
-            config=app_config,
-        )
-        reply_text = ai_res.get("content") or character.greeting or "Hello! Ready to chat?"
-    except Exception:
-        reply_text = character.greeting or "Hello! I am excited to talk with you!"
-
-    # Update guest session & record event
-    guest_session.ai_replies_used += 1
-    guest_session.last_seen_at = now
-    if not guest_session.first_character_id:
-        guest_session.first_character_id = character.id
-
-    analytics_ev = AnalyticsEvent(
-        event_name="guest_ai_response_generated",
-        guest_session_id=guest_session.id,
-        character_id=character.id,
-        created_at=now,
-    )
-    db.add(analytics_ev)
-    await db.commit()
-
-    remaining = max(0, guest_replies_limit - guest_session.ai_replies_used)
-
-    return GuestChatResponse(
-        character_id=character.id,
-        character_name=character.name,
-        reply=reply_text,
-        guest_ai_replies_remaining=remaining,
-        registration_required=(remaining == 0),
-    )
 
 
 @router.post("/analytics", status_code=status.HTTP_201_CREATED)

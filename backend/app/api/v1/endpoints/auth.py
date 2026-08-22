@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from typing import Any, Union
+from typing import Any, Optional, Union
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
@@ -134,19 +134,63 @@ async def register_user(
     return user
 
 
-@router.post("/login", response_model=Token)
+@router.post(
+    "/login",
+    response_model=Token,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": UserLogin.model_json_schema()
+                },
+                "application/x-www-form-urlencoded": {
+                    "schema": UserLogin.model_json_schema()
+                },
+                "multipart/form-data": {
+                    "schema": UserLogin.model_json_schema()
+                },
+            },
+        }
+    },
+)
 @limiter.limit("20/minute")
 async def login(
     request: Request,
-    body: UserLogin,
+    body: Optional[UserLogin] = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Authenticate user with email and password."""
-    clean_email = body.email.strip().lower()
+    """Authenticate user with email and password supporting JSON, Form, and Multipart formats."""
+    content_type = request.headers.get("content-type", "")
+    email = None
+    password = None
+
+    if "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
+        form_data = await request.form()
+        email = form_data.get("email") or form_data.get("username")
+        password = form_data.get("password")
+    elif body:
+        email = body.email
+        password = body.password
+    else:
+        try:
+            json_data = await request.json()
+            email = json_data.get("email") or json_data.get("username")
+            password = json_data.get("password")
+        except Exception:
+            pass
+
+    if not email or not password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Email and password are required.",
+        )
+
+    clean_email = str(email).strip().lower()
     result = await db.execute(select(User).where(func.lower(User.email) == clean_email))
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(body.password, user.hashed_password):
+    if not user or not verify_password(str(password), user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Incorrect email or password.",

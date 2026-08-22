@@ -32,7 +32,7 @@ class AnalyticsEventCreate(BaseModel):
 
 
 class GuestChatRequest(BaseModel):
-    guest_token: str
+    guest_token: Optional[str] = None
     character_id: uuid.UUID
     message: str = Field(..., max_length=2000)
 

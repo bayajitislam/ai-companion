@@ -62,11 +62,21 @@ async def test_kill_switch_blocks_guest_chat(client: AsyncClient, db_session):
     await db_session.commit()
 
     sess_res = await client.post("/api/v1/guest/session")
-    guest_token = sess_res.json()["guest_token"]
+    access_token = sess_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    conv_res = await client.post(
+        "/api/v1/conversations",
+        json={"character_id": str(char.id)},
+        headers=headers,
+    )
+    assert conv_res.status_code == 201
+    conv_id = conv_res.json()["id"]
 
     chat_res = await client.post(
-        "/api/v1/guest/chat",
-        json={"guest_token": guest_token, "character_id": str(char.id), "message": "Hello"},
+        f"/api/v1/conversations/{conv_id}/messages",
+        json={"content": "Hello"},
+        headers=headers,
     )
     assert chat_res.status_code == 503
     assert "temporarily paused" in chat_res.json()["detail"]

@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_active_user, get_db, get_system_config
+from app.api.deps import AuthContext, get_current_active_user, get_current_auth_context, get_db, get_system_config
 from app.core.character_access import CharacterAccessPolicy
 from app.core.quota import check_global_ai_capacity, enforce_user_daily_quota
 from app.models.character import Character
@@ -38,33 +38,45 @@ router = APIRouter()
 async def create_conversation(
     body: ConversationCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
-    """Get or create the single persistent chat room for the authenticated user and character."""
+    """Get or create the single persistent chat room for the authenticated user/guest and character."""
     result = await db.execute(select(Character).where(Character.id == body.character_id))
     character = result.scalar_one_or_none()
 
-    if not character:
+    if not character or not character.is_active:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Character not found or inactive"
         )
 
-    if not character.is_public and character.creator_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
-        )
+    # Guest tier character permission check
+    if auth_context.is_guest:
+        if not character.is_featured and character.access_level != "GUEST_ALLOWED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Registration required to chat with this character. Please register or log in.",
+                headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
+            )
+        user_id_val = auth_context.guest_session.id
+    else:
+        current_user = auth_context.user
+        if not character.is_public and character.creator_id != current_user.id and not current_user.is_superuser:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
+            )
 
-    eval_res = CharacterAccessPolicy.evaluate(character, user=current_user)
-    if not eval_res["allowed"]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=eval_res["reason"],
-        )
+        eval_res = CharacterAccessPolicy.evaluate(character, user=current_user)
+        if not eval_res["allowed"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=eval_res["reason"],
+            )
+        user_id_val = current_user.id
 
     existing_result = await db.execute(
         select(Conversation)
         .options(selectinload(Conversation.character))
-        .where(Conversation.user_id == current_user.id, Conversation.character_id == character.id)
+        .where(Conversation.user_id == user_id_val, Conversation.character_id == character.id)
         .order_by(Conversation.updated_at.desc())
     )
     existing_conv = existing_result.scalars().first()
@@ -73,7 +85,7 @@ async def create_conversation(
         return existing_conv
 
     conv = Conversation(
-        user_id=current_user.id,
+        user_id=user_id_val,
         character_id=character.id,
         title=f"Chat with {character.name}",
     )
@@ -167,13 +179,15 @@ async def send_message(
     conversation_id: uuid.UUID,
     body: MessageCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
-    """Send user message routed to Free or VIP AI Model based on user subscription tier with cost tracking."""
+    """Send user message routed to Free or VIP AI Model based on user/guest tier with cost tracking."""
+    user_id_val = auth_context.guest_session.id if auth_context.is_guest else auth_context.user.id
+
     result = await db.execute(
         select(Conversation)
         .options(selectinload(Conversation.character))
-        .where(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
+        .where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
     )
     conv = result.scalar_one_or_none()
     if not conv or not conv.character:
@@ -181,12 +195,21 @@ async def send_message(
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
         )
 
-    eval_res = CharacterAccessPolicy.evaluate(conv.character, user=current_user)
-    if not eval_res["allowed"]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=eval_res["reason"],
-        )
+    if auth_context.is_guest:
+        if not conv.character.is_featured and conv.character.access_level != "GUEST_ALLOWED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Registration required to chat with this character.",
+                headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
+            )
+    else:
+        current_user = auth_context.user
+        eval_res = CharacterAccessPolicy.evaluate(conv.character, user=current_user)
+        if not eval_res["allowed"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=eval_res["reason"],
+            )
 
     config = await get_system_config(db)
 
@@ -233,9 +256,19 @@ async def send_message(
             if existing_assistant_msg:
                 return existing_assistant_msg
 
-    # 3. User Daily Quota Check (Free & VIP)
-    if not current_user.is_superuser:
-        # Atomic lock on User row to prevent concurrent request quota bypass
+    # 3. Quota Check (Guest vs Free User vs VIP User)
+    if auth_context.is_guest:
+        guest_sess = auth_context.guest_session
+        guest_limit = config.guest_ai_replies_limit if config else 1
+        if guest_sess.ai_replies_used >= guest_limit:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail="Guest trial reply limit reached. Please register or log in to unlock unlimited conversations.",
+                headers={"X-Error-Code": "GUEST_QUOTA_EXCEEDED"},
+            )
+        guest_sess.ai_replies_used += 1
+    elif not auth_context.user.is_superuser:
+        current_user = auth_context.user
         await db.execute(
             select(User).where(User.id == current_user.id).with_for_update()
         )
@@ -255,13 +288,13 @@ async def send_message(
     db.add(user_msg)
     await db.commit()
 
-    # Route AI Provider and Model based on user tier (VIP Premium vs Free)
-    if current_user.is_premium:
+    # Route AI Provider and Model based on user tier (VIP Premium vs Free / Guest)
+    if not auth_context.is_guest and auth_context.user.is_premium:
         provider = config.vip_user_provider or "gemini"
-        model_name = config.vip_user_model or "gemini-2.5-flash"
+        model_name = config.vip_user_model or "gemini-3.6-flash"
     else:
         provider = config.free_user_provider or "gemini"
-        model_name = config.free_user_model or "gemini-2.5-flash"
+        model_name = config.free_user_model or "gemini-3.6-flash"
 
     history_result = await db.execute(
         select(Message)
