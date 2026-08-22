@@ -11,6 +11,9 @@ class Token(BaseModel):
 class TokenPayload(BaseModel):
     sub: Optional[str] = None
     type: Optional[str] = "access"
+    is_guest: Optional[bool] = False
+    guest_token: Optional[str] = None
+    role: Optional[str] = None
 
 
 class RefreshTokenRequest(BaseModel):
@@ -19,3 +22,4 @@ class RefreshTokenRequest(BaseModel):
 
 class GoogleAuthRequest(BaseModel):
     id_token: str
+    guest_token: Optional[str] = None

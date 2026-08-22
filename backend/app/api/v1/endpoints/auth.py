@@ -5,7 +5,12 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user, get_db, get_system_config
+from app.api.deps import (
+    get_current_active_user,
+    get_current_auth_context,
+    get_db,
+    get_system_config,
+)
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.core.security import (
@@ -266,6 +271,20 @@ async def google_login(
     google_id = google_user.get("sub")
     full_name = google_user.get("name")
 
+    # Locate guest session if guest_token is provided
+    signup_guest_session_id = None
+    guest_session = None
+    if body.guest_token:
+        from app.api.v1.endpoints.guest import hash_guest_token
+        from app.models.guest import GuestSession
+        token_hash = hash_guest_token(body.guest_token)
+        sess_res = await db.execute(
+            select(GuestSession).where(GuestSession.guest_token_hash == token_hash)
+        )
+        guest_session = sess_res.scalar_one_or_none()
+        if guest_session:
+            signup_guest_session_id = guest_session.id
+
     result = await db.execute(select(User).where(func.lower(User.email) == email))
     user = result.scalar_one_or_none()
 
@@ -283,6 +302,7 @@ async def google_login(
             google_id=google_id,
             is_verified=True,
             is_superuser=is_initial_superuser,
+            signup_guest_session_id=signup_guest_session_id,
         )
         db.add(user)
         await db.commit()
@@ -293,6 +313,22 @@ async def google_login(
         user.is_verified = True
         if is_initial_superuser:
             user.is_superuser = True
+        if signup_guest_session_id and not user.signup_guest_session_id:
+            user.signup_guest_session_id = signup_guest_session_id
+        await db.commit()
+
+    if guest_session:
+        now = datetime.now(timezone.utc)
+        guest_session.converted_user_id = user.id
+        guest_session.converted_at = now
+        from app.models.guest import AnalyticsEvent
+        analytics_ev = AnalyticsEvent(
+            event_name="guest_converted_to_registered_user",
+            guest_session_id=guest_session.id,
+            user_id=user.id,
+            created_at=now,
+        )
+        db.add(analytics_ev)
         await db.commit()
 
     if not user.is_active:
@@ -312,10 +348,24 @@ async def google_login(
 
 @router.get("/me", response_model=UserResponse)
 async def get_current_user_profile(
-    current_user: User = Depends(get_current_active_user),
+    ctx: Any = Depends(get_current_auth_context),
 ) -> Any:
-    """Fetch current user account details including superuser & VIP status."""
-    return current_user
+    """Fetch current user account details including superuser, VIP status, and role tier."""
+    if ctx.is_guest and ctx.guest_session:
+        return UserResponse(
+            id=ctx.guest_session.id,
+            email="guest@lashara.local",
+            full_name="Guest User",
+            is_active=True,
+            is_superuser=False,
+            is_verified=False,
+            is_premium=False,
+            role_tier="guest",
+            created_at=ctx.guest_session.created_at,
+        )
+    user = ctx.user
+    user.role_tier = ctx.role_tier
+    return user
 
 
 @router.post("/request-otp")

@@ -28,6 +28,8 @@ TestingSessionLocal = async_sessionmaker(
 @pytest.fixture(autouse=True)
 async def setup_db(monkeypatch):
     # Disable rate limiting during test execution
+    from app.core.rate_limit import limiter
+    limiter.enabled = False
     if hasattr(app.state, "limiter"):
         app.state.limiter.enabled = False
 

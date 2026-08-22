@@ -41,6 +41,8 @@ class UserResponse(UserBase):
     is_superuser: bool
     is_verified: bool
     is_premium: bool = False
+    premium_until: Optional[datetime] = None
+    role_tier: str = "regular"
     google_id: Optional[str] = None
     created_at: datetime
 
@@ -78,6 +80,8 @@ class UnifiedUserProfileResponse(BaseModel):
     is_verified: bool = False
     is_premium: bool = False
     is_superuser: bool = False
+    premium_until: Optional[datetime] = None
+    role_tier: str = "regular"
     created_at: Optional[datetime] = None
 
     # Daily Usage & Quota Controls (Today)

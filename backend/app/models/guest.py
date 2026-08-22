@@ -21,6 +21,9 @@ class GuestSession(Base):
     guest_token_hash: Mapped[str] = mapped_column(
         String(255), unique=True, index=True, nullable=False
     )
+    device_uuid: Mapped[Optional[str]] = mapped_column(
+        String(255), index=True, nullable=True
+    )
     ai_replies_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     first_character_id: Mapped[Optional[uuid.UUID]] = mapped_column(
@@ -31,7 +34,7 @@ class GuestSession(Base):
     )
     converted_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
+        ForeignKey("users.id", ondelete="SET NULL", use_alter=True, name="fk_guest_sessions_converted_user_id"),
         nullable=True,
         index=True,
     )

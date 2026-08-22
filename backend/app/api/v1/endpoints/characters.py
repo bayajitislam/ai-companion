@@ -4,7 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user, get_db, get_optional_current_user
+from app.api.deps import (
+    get_current_active_user,
+    get_db,
+    get_optional_current_auth_context,
+    get_optional_current_user,
+)
 from app.core.character_access import CharacterAccessPolicy
 from app.models.character import Character
 from app.models.user import User
@@ -47,12 +52,24 @@ async def list_user_favorites(
 async def list_characters(
     creator_only: bool = Query(False, description="Filter only characters created by current user"),
     db: AsyncSession = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user),
+    ctx: Optional[Any] = Depends(get_optional_current_auth_context),
 ) -> Any:
     """List public characters + user's custom private characters with access policy evaluation."""
     query = select(Character)
 
-    if creator_only:
+    current_user = ctx.user if ctx and not ctx.is_guest else None
+    is_guest = ctx.is_guest if ctx else True
+
+    if is_guest:
+        # Guests can only see Featured or GUEST_ALLOWED characters
+        query = query.where(
+            Character.is_active == True,  # noqa: E712
+            or_(
+                Character.is_featured == True,  # noqa: E712
+                Character.access_level == "GUEST_ALLOWED",
+            )
+        )
+    elif creator_only:
         if not current_user:
             return []
         query = query.where(Character.creator_id == current_user.id)

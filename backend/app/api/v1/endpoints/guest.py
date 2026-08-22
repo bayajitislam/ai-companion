@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_optional_current_user
 from app.core.rate_limit import limiter
+from app.core.security import create_guest_access_token
 from app.db.session import get_db
 from app.models.character import Character
 from app.models.config import AppConfig
@@ -37,7 +38,7 @@ async def create_guest_session(
     body: Optional[GuestSessionCreate] = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a new anonymous guest session with limited waifu AI reply quotas."""
+    """Create or resume an anonymous guest session by device_uuid, returning JWT guest token."""
     # Check if guest experience is enabled
     config_result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
     app_config = config_result.scalar_one_or_none()
@@ -63,7 +64,6 @@ async def create_guest_session(
     )
     featured_characters = feat_result.scalars().all()
 
-    # Fallback to active public characters if no featured waifu is explicitly assigned
     if not featured_characters:
         fallback_result = await db.execute(
             select(Character).where(Character.is_public == True, Character.is_active == True)
@@ -73,17 +73,68 @@ async def create_guest_session(
     featured_char_ids = [c.id for c in featured_characters]
     featured_char_id = featured_char_ids[0] if featured_char_ids else None
 
-    # Generate secure non-sensitive guest token
-    raw_guest_token = f"gst_{uuid.uuid4().hex}_{secrets.token_urlsafe(16)}"
-    token_hash = hash_guest_token(raw_guest_token)
-
     now = datetime.now(timezone.utc)
     expires = now + timedelta(days=30)
 
-    first_char_id = (body.first_character_id if body and body.first_character_id else featured_char_id)
+    device_uuid_val = body.device_uuid.strip() if body and body.device_uuid and body.device_uuid.strip() else None
+
+    # Check for existing guest session by device_uuid
+    existing_session = None
+    if device_uuid_val:
+        sess_res = await db.execute(
+            select(GuestSession).where(
+                GuestSession.device_uuid == device_uuid_val,
+                GuestSession.expires_at > now,
+            ).order_by(GuestSession.created_at.desc())
+        )
+        existing_session = sess_res.scalars().first()
+
+    if existing_session:
+        already_converted = existing_session.converted_user_id is not None
+        
+        # Rotate/refresh token hash securely
+        raw_guest_token = f"gst_{uuid.uuid4().hex}_{secrets.token_urlsafe(16)}"
+        existing_session.guest_token_hash = hash_guest_token(raw_guest_token)
+        existing_session.last_seen_at = now
+        await db.commit()
+        await db.refresh(existing_session)
+
+        access_token = create_guest_access_token(
+            guest_id=existing_session.id,
+            guest_token=raw_guest_token,
+        )
+
+        remaining_replies = max(0, guest_replies_limit - existing_session.ai_replies_used)
+
+        return GuestSessionResponse(
+            access_token=access_token,
+            token_type="bearer",
+            guest_token=raw_guest_token,
+            guest_id=existing_session.id,
+            device_uuid=device_uuid_val,
+            already_converted=already_converted,
+            featured_character_id=featured_char_id,
+            featured_character_ids=featured_char_ids,
+            guest_ai_replies_remaining=remaining_replies,
+            expires_at=existing_session.expires_at,
+        )
+
+    # Generate new guest session
+    raw_guest_token = f"gst_{uuid.uuid4().hex}_{secrets.token_urlsafe(16)}"
+    token_hash = hash_guest_token(raw_guest_token)
+
+    # Safely validate first_character_id against database to prevent Foreign Key 500 errors
+    first_char_id = body.first_character_id if body and body.first_character_id else featured_char_id
+    if first_char_id:
+        char_check = await db.execute(
+            select(Character.id).where(Character.id == first_char_id)
+        )
+        if not char_check.scalar_one_or_none():
+            first_char_id = featured_char_id
 
     guest_session = GuestSession(
         guest_token_hash=token_hash,
+        device_uuid=device_uuid_val,
         ai_replies_used=0,
         first_character_id=first_char_id,
         created_at=now,
@@ -94,9 +145,18 @@ async def create_guest_session(
     await db.commit()
     await db.refresh(guest_session)
 
+    access_token = create_guest_access_token(
+        guest_id=guest_session.id,
+        guest_token=raw_guest_token,
+    )
+
     return GuestSessionResponse(
+        access_token=access_token,
+        token_type="bearer",
         guest_token=raw_guest_token,
         guest_id=guest_session.id,
+        device_uuid=device_uuid_val,
+        already_converted=False,
         featured_character_id=featured_char_id,
         featured_character_ids=featured_char_ids,
         guest_ai_replies_remaining=max(0, guest_replies_limit - guest_session.ai_replies_used),
@@ -112,7 +172,6 @@ async def guest_chat(
     db: AsyncSession = Depends(get_db),
 ):
     """Anonymous guest chat endpoint with limited waifu AI reply quota."""
-    # Fetch system config
     config_result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
     app_config = config_result.scalar_one_or_none()
 
@@ -120,6 +179,7 @@ async def guest_chat(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Guest experience is currently disabled. Please register or log in.",
+            headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
         )
 
     if app_config and not app_config.ai_generation_enabled:
@@ -161,6 +221,7 @@ async def guest_chat(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Guest session expired. Please register to continue.",
+            headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
         )
 
     # Check character restriction
@@ -178,7 +239,8 @@ async def guest_chat(
     if not character.is_featured and character.access_level != "GUEST_ALLOWED":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Registration required to chat with this character.",
+            detail="Registration required to chat with this character. Please register or log in.",
+            headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
         )
 
     # Quota check
@@ -186,6 +248,7 @@ async def guest_chat(
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail="Guest trial reply limit reached. Please register or log in to unlock unlimited conversations.",
+            headers={"X-Error-Code": "GUEST_QUOTA_EXCEEDED"},
         )
 
     # Generate AI response
@@ -210,7 +273,6 @@ async def guest_chat(
     if not guest_session.first_character_id:
         guest_session.first_character_id = character.id
 
-    from app.models.guest import AnalyticsEvent
     analytics_ev = AnalyticsEvent(
         event_name="guest_ai_response_generated",
         guest_session_id=guest_session.id,

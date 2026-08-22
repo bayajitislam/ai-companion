@@ -4,7 +4,13 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user, get_db, get_optional_current_user, get_system_config
+from app.api.deps import (
+    get_current_active_user,
+    get_db,
+    get_optional_current_auth_context,
+    get_optional_current_user,
+    get_system_config,
+)
 from app.core.quota import get_start_of_day_utc, get_user_daily_quota_status
 from app.models.config import AppConfig
 from app.models.conversation import Conversation
@@ -20,19 +26,15 @@ router = APIRouter()
 async def get_current_user_profile(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user),
+    ctx: Optional[Any] = Depends(get_optional_current_auth_context),
     x_guest_token: Optional[str] = Header(None, alias="X-Guest-Token"),
     guest_token: Optional[str] = Query(None),
 ) -> Any:
-    """Fetch current unified profile & widget status for registered users, guests, or anonymous visitors.
-    
-    Supports:
-    - Registered Users (Bearer Access Token in Authorization Header)
-    - Guest Users (X-Guest-Token Header or guest_token Query Parameter)
-    - Anonymous Fallback (Never crashes; returns guest status and default trial limits)
-    """
+    """Fetch current unified profile & widget status for registered users, guests, or anonymous visitors."""
     config = await get_system_config(db)
     start_of_day = get_start_of_day_utc()
+
+    current_user = ctx.user if ctx and not ctx.is_guest else None
 
     # 1. Registered Authenticated User Flow
     if current_user:
@@ -76,8 +78,9 @@ async def get_current_user_profile(
         )
 
     # 2. Guest Session Flow
-    raw_token = x_guest_token or guest_token
-    if raw_token:
+    guest_session = ctx.guest_session if ctx and ctx.is_guest else None
+    raw_token = x_guest_token or guest_token or (ctx.guest_token if ctx else None)
+    if not guest_session and raw_token:
         from app.api.v1.endpoints.guest import hash_guest_token
         token_hash = hash_guest_token(raw_token)
         sess_res = await db.execute(
@@ -85,7 +88,7 @@ async def get_current_user_profile(
         )
         guest_session = sess_res.scalar_one_or_none()
 
-        if guest_session:
+    if guest_session:
             guest_limit = config.guest_ai_replies_limit if config else 1
             replies_used = guest_session.ai_replies_used
             remaining = max(0, guest_limit - replies_used)

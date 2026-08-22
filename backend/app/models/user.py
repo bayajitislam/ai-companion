@@ -30,6 +30,9 @@ class User(Base):
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_premium: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    premium_until: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     
     # OTP verification & password reset fields
     otp_code: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
@@ -40,7 +43,7 @@ class User(Base):
     # Guest attribution
     signup_guest_session_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("guest_sessions.id", ondelete="SET NULL"),
+        ForeignKey("guest_sessions.id", ondelete="SET NULL", use_alter=True, name="fk_users_signup_guest_session_id"),
         nullable=True,
         index=True,
     )

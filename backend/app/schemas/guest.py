@@ -5,12 +5,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class GuestSessionCreate(BaseModel):
+    device_uuid: Optional[str] = None
     first_character_id: Optional[uuid.UUID] = None
 
 
 class GuestSessionResponse(BaseModel):
+    access_token: Optional[str] = None
+    token_type: str = "bearer"
     guest_token: str
     guest_id: uuid.UUID
+    device_uuid: Optional[str] = None
+    already_converted: bool = False
     featured_character_id: Optional[uuid.UUID] = None
     featured_character_ids: List[uuid.UUID] = []
     guest_ai_replies_remaining: int = 1

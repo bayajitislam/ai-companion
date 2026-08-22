@@ -1,16 +1,16 @@
 # Lashara — Project State & Implementation Source of Truth
 
-> **Audit Date:** August 19, 2026  
-> **Source of Truth Status:** VERIFIED AGAINST CODEBASE  
-> **Last Security Audit:** Task 11 Admin Vault Security & Configuration Integrity — COMPLETE (2026-08-19)
+> **Audit Date:** August 22, 2026  
+> **Source of Truth Status:** VERIFIED AGAINST CODEBASE (150/150 Backend Pytests Passing)  
+> **Last Security Audit:** Backend Auth Lifecycle, Device UUID Guest Resumption, Guest JWT Issuance & VIP Expiration Auto-Downgrade — COMPLETE (2026-08-22)
 
 ---
 
 ## 1. Executive Summary & Current Position
 
 - **App Identity**: **Lashara — Anime AI Characters** (`com.lashara.ai`)
-- **Current Milestone**: Phase 1 Foundation & Pre-Integration Hardening Complete (Guest payload key mismatch fixed, Argon2id password security single source of truth established, AI Gateway production safety guard active, true incremental token streaming verified, zero Flutter analyzer issues).
-- **Backend Status**: `IMPLEMENTED & HARDENED` — FastAPI REST endpoints, true incremental WebSocket/SSE streaming, multi-provider AI gateway (Gemini/OpenAI/DeepSeek), Argon2id password hashing, production safety guard blocking silent mock fallbacks, guest session funnel, IP guard, audit logging, system error telemetry.
+- **Current Milestone**: Backend Auth Lifecycle, Device UUID Guest Resumption, Guest JWT Issuance, & VIP Expiration Auto-Downgrade Complete.
+- **Backend Status**: `IMPLEMENTED & HARDENED` — FastAPI REST endpoints, true incremental WebSocket/SSE streaming, multi-provider AI gateway, Argon2id password hashing, device_uuid guest session recovery, guest JWT issuing (`is_guest: true`), structured 403 `REGISTRATION_REQUIRED` exception guards for restricted endpoints, auto-downgrade for expired VIP subscriptions, Alembic migration 020 applied.
 - **Admin Status**: `IMPLEMENTED` — Next.js 14 App Router, live telemetry auto-refresh, ping latency badge, CSV export for billing & user vault, character manager, config kill-switch.
 - **Flutter Status**: `IMPLEMENTED` — Package `lashara` (`com.lashara.ai`), Riverpod 2.6 state management, Dio client with token interceptors, GoRouter, WebSocket chat streaming, Guest trial chat with registration modal, dark glassmorphic anime theme.
 
