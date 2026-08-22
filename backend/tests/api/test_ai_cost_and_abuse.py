@@ -111,7 +111,7 @@ async def test_oversized_message_rejected(client: AsyncClient, db_session):
         json={"content": oversized_msg},
         headers=headers,
     )
-    assert res.status_code == 422
+    assert res.status_code == 400
 
 
 @pytest.mark.asyncio

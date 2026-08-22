@@ -30,11 +30,11 @@ async def test_registration_with_guest_token_links_session_and_records_conversio
         },
     )
     assert reg_res.status_code == 201
-    user_id = reg_res.json()["id"]
 
     # 3. Verify User model attribution
     user_res = await db_session.execute(select(User).where(User.email == reg_email))
     user = user_res.scalar_one()
+    user_id = user.id
     assert str(user.signup_guest_session_id) == str(guest_id)
 
     # 4. Verify GuestSession conversion

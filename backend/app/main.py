@@ -39,6 +39,41 @@ app = FastAPI(
 )
 
 
+from fastapi.exceptions import RequestValidationError
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    errors = exc.errors()
+    if errors:
+        error = errors[0]
+        loc = error.get("loc", [])
+        field = " ".join([str(x) for x in loc if x != "body"]).replace("_", " ")
+        msg_type = error.get("type", "")
+        msg = error.get("msg", "")
+
+        field_display = field.title() if field else "Field"
+
+        if "email" in field.lower() and ("email" in msg.lower() or "value_error" in msg_type):
+            detail = "Please enter a valid email address."
+        elif msg_type == "missing" or "field required" in msg.lower():
+            detail = f"{field_display} is required."
+        elif msg_type == "string_too_short" or "too short" in msg.lower():
+            ctx = error.get("ctx", {})
+            min_length = ctx.get("min_length", 8)
+            detail = f"{field_display} must be at least {min_length} characters."
+        elif "value is not a valid" in msg.lower():
+            detail = f"Please enter a valid {field}."
+        else:
+            detail = msg.capitalize()
+    else:
+        detail = "Please check your inputs and try again."
+
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={"detail": detail},
+    )
+
+
 @app.exception_handler(Exception)
 async def global_unhandled_exception_handler(request: Request, exc: Exception):
     logger.exception(f"Unhandled Exception on {request.method} {request.url.path}: {exc}")

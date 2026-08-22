@@ -49,7 +49,7 @@ class UserResponse(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserRegisterResponse(UserResponse):
+class UserRegisterResponse(BaseModel):
     message: str = "A 6-digit verification code has been sent to your email address. Please verify your account."
 
 

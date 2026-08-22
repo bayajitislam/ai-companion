@@ -18,11 +18,25 @@ async def test_register_user(client: AsyncClient):
     )
     assert response.status_code == 201
     data = response.json()
-    assert data["email"] == "user@example.com"
-    assert data["full_name"] == "Jane Doe"
-    assert data["is_verified"] is False
-    assert "id" in data
-    assert "hashed_password" not in data
+    assert "message" in data
+    assert "verification" in data["message"]
+
+
+@pytest.mark.asyncio
+async def test_register_user_password_too_short(client: AsyncClient):
+    response = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "short_pwd@example.com",
+            "password": "short",
+            "full_name": "Short Pwd User",
+        },
+    )
+    assert response.status_code == 400
+    data = response.json()
+    assert "detail" in data
+    assert "at least 8 characters" in data["detail"]
+
 
 
 @pytest.mark.asyncio

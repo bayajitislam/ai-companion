@@ -60,6 +60,12 @@ async def register_user(
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     """Register a new user account and send verification code."""
+    if len(user_in.password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password must be at least 8 characters long."
+        )
+
     clean_email = user_in.email.strip().lower()
     result = await db.execute(select(User).where(func.lower(User.email) == clean_email))
     existing_user = result.scalar_one_or_none()
@@ -86,7 +92,7 @@ async def register_user(
 
         config = await get_system_config(db)
         background_tasks.add_task(send_otp_email, to_email=existing_user.email, otp_code=otp_code, config=config)
-        return existing_user
+        return {"message": "A 6-digit verification code has been sent to your email address. Please verify your account."}
 
     signup_guest_session_id = None
     guest_session = None
@@ -131,7 +137,7 @@ async def register_user(
     config = await get_system_config(db)
     background_tasks.add_task(send_otp_email, to_email=user.email, otp_code=otp_code, config=config)
 
-    return user
+    return {"message": "A 6-digit verification code has been sent to your email address. Please verify your account."}
 
 
 @router.post(
@@ -157,6 +163,7 @@ async def register_user(
 @limiter.limit("20/minute")
 async def login(
     request: Request,
+    background_tasks: BackgroundTasks,
     body: Optional[UserLogin] = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
@@ -197,6 +204,15 @@ async def login(
         )
 
     if not user.is_verified:
+        otp_code = generate_otp_code()
+        now_utc = datetime.now(timezone.utc)
+        user.otp_code = hash_otp(otp_code)
+        user.otp_expires_at = now_utc + timedelta(minutes=10)
+        await db.commit()
+
+        config = await get_system_config(db)
+        background_tasks.add_task(send_otp_email, to_email=user.email, otp_code=otp_code, config=config)
+
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You need to activate your account. Please verify your email code.",
@@ -426,6 +442,8 @@ async def request_email_otp(
         select(User).where(func.lower(User.email) == clean_email).with_for_update()
     )
     user = result.scalar_one_or_none()
+
+    is_forgot_pwd = "forgot-password" in request.url.path
 
     if not user:
         return {"message": "If an account with that email exists, a verification code has been sent."}
