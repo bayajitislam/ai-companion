@@ -75,7 +75,7 @@ async def get_user_daily_quota_status(
     rewarded_ad_bonus_per_view = (getattr(config, "rewarded_ad_bonus_messages", 5) or 5) if config else 5
 
     # Check if object is GuestSession
-    is_guest_session = not hasattr(user, "is_premium") or getattr(user, "guest_token_hash", None) is not None
+    is_guest_session = type(user).__name__ == "GuestSession" or getattr(user, "guest_token_hash", None) is not None
 
     if is_guest_session:
         guest_limit = getattr(config, "guest_ai_replies_limit", 1) or 1
@@ -95,12 +95,12 @@ async def get_user_daily_quota_status(
             "rewarded_ad_bonus_per_view": rewarded_ad_bonus_per_view,
         }
 
-    # 1. Count user messages sent today
+    user_id_val = user.id if hasattr(user, "id") else user
     message_count_res = await db.execute(
         select(func.count(Message.id))
         .join(Conversation, Message.conversation_id == Conversation.id)
         .where(
-            Conversation.user_id == user.id,
+            Conversation.user_id == user_id_val,
             Message.sender == "user",
             Message.created_at >= start_of_day,
         )
@@ -167,7 +167,8 @@ async def enforce_user_daily_quota(
                 detail=f"VIP Daily AI message limit reached ({messages_sent}/{total_allowed}). Watch a rewarded ad for bonus messages or try again tomorrow.",
             )
         else:
+            bonus_messages_str = f"+{config.rewarded_ad_bonus_messages} " if config and hasattr(config, 'rewarded_ad_bonus_messages') else ""
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=f"Daily free AI message limit reached ({messages_sent}/{total_allowed}). Watch a rewarded ad for +{config.rewarded_ad_bonus_messages} messages or upgrade to VIP.",
+                detail=f"Daily free AI message limit reached ({messages_sent}/{total_allowed}). Watch a rewarded ad for {bonus_messages_str}messages or upgrade to VIP.",
             )

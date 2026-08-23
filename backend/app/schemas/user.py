@@ -45,6 +45,7 @@ class UserResponse(UserBase):
     is_verified: bool
     is_premium: bool = False
     is_guest: bool = False
+    deletion_scheduled_at: Optional[datetime] = None
     premium_until: Optional[datetime] = None
     role_tier: str = "regular"
     google_id: Optional[str] = None
@@ -85,6 +86,7 @@ class UnifiedUserProfileResponse(BaseModel):
     is_verified: bool = False
     is_premium: bool = False
     is_superuser: bool = False
+    deletion_scheduled_at: Optional[datetime] = None
     premium_until: Optional[datetime] = None
     role_tier: str = "regular"
     created_at: Optional[datetime] = None
@@ -103,6 +105,12 @@ class UnifiedUserProfileResponse(BaseModel):
     # Rewarded Ads Config
     rewarded_ads_enabled: bool = True
     rewarded_ad_bonus_per_view: int = 5
+
+    # User Profile Activity Statistics
+    favorites_count: int = 0
+    total_messages_sent: int = 0
+    daily_streak_days: int = 1
+    reset_seconds_remaining: int = 0
 
     # Guest Session / Conversion Info
     guest_token: Optional[str] = None

@@ -35,3 +35,7 @@ dist/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Secrets & Service Accounts
+firebase*.json
+*-firebase-adminsdk-*.json

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { api, AdminUser } from "@/lib/api";
+import { api, AdminUser, DeletedUserRecord } from "@/lib/api";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import Toast from "@/components/ui/Toast";
 import { Badge } from "@/components/ui/Badge";
@@ -12,11 +12,11 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import {
   Users, Search, CheckCircle2, Trash2, Cpu, RefreshCw,
   UserCheck, UserX, UserIcon, Shield, Crown, ChevronLeft,
-  ChevronRight, Sparkles, Download,
+  ChevronRight, Sparkles, Download, Archive, Bell,
 } from "lucide-react";
 
 type FilterType = "all" | "active" | "banned" | "verified" | "google" | "premium";
-type MainTab    = "users" | "guests";
+type MainTab    = "users" | "guests" | "deleted";
 
 interface GuestSessionItem {
   id: string;
@@ -55,6 +55,12 @@ export default function UserManagementPage() {
   const [totalGuestSessions, setTotalGuestSessions] = useState(0);
   const [guestLoading,       setGuestLoading]       = useState(false);
   const [guestPage,          setGuestPage]          = useState(0);
+
+  // Deleted Accounts State
+  const [deletedUsers,      setDeletedUsers]      = useState<DeletedUserRecord[]>([]);
+  const [totalDeletedUsers, setTotalDeletedUsers] = useState(0);
+  const [deletedLoading,    setDeletedLoading]    = useState(false);
+  const [deletedPage,       setDeletedPage]       = useState(0);
 
   const [actionLoading, setActionLoading] = useState(false);
   const [toastMessage,  setToastMessage]  = useState<{ msg: string; type: "success" | "error" } | null>(null);
@@ -104,13 +110,29 @@ export default function UserManagementPage() {
     }
   }, []);
 
+  const fetchDeletedUsers = useCallback(async (pg: number) => {
+    setDeletedLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(pg * PAGE_SIZE) });
+      const res = await api.get(`/admin/deleted-users?${params.toString()}`);
+      setDeletedUsers(res.data.items || []);
+      setTotalDeletedUsers(res.data.total || 0);
+    } catch (err) {
+      console.error("Failed to fetch deleted users", err);
+    } finally {
+      setDeletedLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (activeTab === "users") {
       fetchUsers(page, searchTerm, filterType);
-    } else {
+    } else if (activeTab === "guests") {
       fetchGuestSessions(guestPage);
+    } else if (activeTab === "deleted") {
+      fetchDeletedUsers(deletedPage);
     }
-  }, [page, filterType, activeTab, guestPage]); // eslint-disable-line
+  }, [page, filterType, activeTab, guestPage, deletedPage]); // eslint-disable-line
 
   const handleSearchChange = (value: string) => {
     setSearchTerm(value);
@@ -273,10 +295,11 @@ export default function UserManagementPage() {
               size="sm"
               loading={isLoading}
               icon={<RefreshCw className="w-3.5 h-3.5" />}
-              onClick={() => activeTab === "users"
-                ? fetchUsers(page, searchTerm, filterType)
-                : fetchGuestSessions(guestPage)
-              }
+              onClick={() => {
+                if (activeTab === "users") fetchUsers(page, searchTerm, filterType);
+                else if (activeTab === "guests") fetchGuestSessions(guestPage);
+                else if (activeTab === "deleted") fetchDeletedUsers(deletedPage);
+              }}
             >
               Refresh
             </Button>
@@ -313,6 +336,20 @@ export default function UserManagementPage() {
           <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
             activeTab === "guests" ? "bg-white/20" : "bg-zinc-800 text-zinc-500"
           }`}>{totalGuestSessions}</span>
+        </button>
+        <button
+          onClick={() => setActiveTab("deleted")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+            activeTab === "deleted"
+              ? "bg-rose-600 text-white shadow-sm"
+              : "text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+          }`}
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          Deleted Accounts (Silently Stored)
+          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+            activeTab === "deleted" ? "bg-white/20" : "bg-zinc-800 text-zinc-500"
+          }`}>{totalDeletedUsers}</span>
         </button>
       </div>
 
@@ -406,10 +443,21 @@ export default function UserManagementPage() {
                             }
                           </td>
                           <td className="px-4 py-3">
-                            {u.has_google_account
-                              ? <Badge variant="info">Google</Badge>
-                              : <Badge variant="muted">Email</Badge>
-                            }
+                            <div className="flex flex-col gap-1 items-start">
+                              {u.has_google_account
+                                ? <Badge variant="info">Google</Badge>
+                                : <Badge variant="muted">Email</Badge>
+                              }
+                              {u.has_fcm_token ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                  <Bell className="w-2.5 h-2.5 text-emerald-400" /> Push Ready
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-zinc-500 bg-white/5 border border-white/10">
+                                  No FCM
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-1 text-zinc-300">
@@ -586,6 +634,64 @@ export default function UserManagementPage() {
                   itemStart={guestPage * PAGE_SIZE + 1}
                   itemEnd={Math.min((guestPage + 1) * PAGE_SIZE, totalGuestSessions)}
                   itemTotal={totalGuestSessions}
+                />
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ── DELETED ACCOUNTS TAB ────────────────────────────────────────────── */}
+      {activeTab === "deleted" && (
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden">
+          {deletedLoading ? (
+            <LoadingState message="Loading silently archived deleted user emails..." />
+          ) : deletedUsers.length === 0 ? (
+            <EmptyState
+              icon={<Trash2 className="w-5 h-5 text-rose-400" />}
+              title="No Deleted User Records"
+              description="No user account emails have been archived yet."
+            />
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-zinc-900/40">
+                      <th className={thClass}>User Email</th>
+                      <th className={thClass}>Original User ID</th>
+                      <th className={thClass}>Deletion Requested</th>
+                      <th className={thClass}>Permanently Purged</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {deletedUsers.map((d) => (
+                      <tr key={d.id} className={trClass}>
+                        <td className="px-4 py-3 font-semibold text-rose-300">
+                          {d.email}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-zinc-500 text-[11px]">
+                          {d.original_user_id || "—"}
+                        </td>
+                        <td className="px-4 py-3 text-zinc-400 text-[11px]">
+                          {d.deletion_requested_at ? new Date(d.deletion_requested_at).toLocaleString() : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-zinc-400 text-[11px]">
+                          {new Date(d.permanently_deleted_at).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {Math.ceil(totalDeletedUsers / PAGE_SIZE) > 1 && (
+                <Pagination
+                  curPage={deletedPage} totalPg={Math.ceil(totalDeletedUsers / PAGE_SIZE)} isLoad={deletedLoading}
+                  onPrev={() => setDeletedPage((p) => Math.max(0, p - 1))}
+                  onNext={() => setDeletedPage((p) => Math.min(Math.ceil(totalDeletedUsers / PAGE_SIZE) - 1, p + 1))}
+                  itemStart={deletedPage * PAGE_SIZE + 1}
+                  itemEnd={Math.min((deletedPage + 1) * PAGE_SIZE, totalDeletedUsers)}
+                  itemTotal={totalDeletedUsers}
                 />
               )}
             </>

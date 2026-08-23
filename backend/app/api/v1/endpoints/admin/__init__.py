@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from .analytics import router as analytics_router
 from .characters import router as characters_router
 from .config import router as config_router
+from .notifications import router as notifications_router
 from .security import router as security_router
 from .users import router as users_router
 
@@ -17,3 +18,4 @@ router.include_router(analytics_router)
 router.include_router(security_router)
 router.include_router(users_router)
 router.include_router(characters_router)
+router.include_router(notifications_router)

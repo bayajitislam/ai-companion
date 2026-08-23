@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
+    AuthContext,
     get_current_active_user,
     get_current_auth_context,
     get_db,
@@ -48,6 +49,29 @@ def ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+async def check_and_handle_deletion_grace_period(db: AsyncSession, user: User) -> None:
+    """If user requested account deletion, check 30-day window. Auto-restore if within 30 days, else purge."""
+    if user.deletion_scheduled_at:
+        now_utc = datetime.now(timezone.utc)
+        deletion_scheduled = ensure_utc(user.deletion_scheduled_at)
+        time_elapsed = now_utc - deletion_scheduled
+        if time_elapsed <= timedelta(days=30):
+            # User logged back in within 30 days! Restore account seamlessly!
+            user.deletion_scheduled_at = None
+            user.is_active = True
+            await db.commit()
+        else:
+            # Expired > 30 days! Purge user data permanently and log email
+            from app.services.user_cleanup import purge_user_account_permanently
+            await purge_user_account_permanently(db, user)
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Your 30-day account deletion grace period has expired. Account was permanently deleted.",
+            )
+
 
 
 
@@ -218,6 +242,8 @@ async def login(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You need to activate your account. Please verify your email code.",
         )
+
+    await check_and_handle_deletion_grace_period(db, user)
 
     if not user.is_active:
         raise HTTPException(
@@ -428,6 +454,8 @@ async def google_login(
         db.add(analytics_ev)
         await db.commit()
 
+    await check_and_handle_deletion_grace_period(db, user)
+
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -604,3 +632,37 @@ async def reset_password(
     await db.commit()
 
     return {"message": "Password reset successfully. You may now log in."}
+
+
+@router.post("/me/device-token", status_code=status.HTTP_200_OK)
+async def register_auth_device_fcm_token(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    auth_ctx: AuthContext = Depends(get_current_auth_context),
+) -> Any:
+    """Alias endpoint for registering or updating device FCM token for authenticated user or guest."""
+    token = payload.get("fcm_token")
+    enabled = payload.get("push_enabled", True)
+
+    target_user = auth_ctx.user
+    if not target_user and auth_ctx.guest_session:
+        res = await db.execute(select(User).where(User.id == auth_ctx.guest_session.id))
+        target_user = res.scalar_one_or_none()
+
+    if target_user:
+        target_user.fcm_token = token
+        target_user.push_notifications_enabled = enabled
+        await db.commit()
+    return {"detail": "Device token updated successfully", "push_enabled": enabled}
+
+
+@router.delete("/me/device-token", status_code=status.HTTP_200_OK)
+async def unregister_auth_device_fcm_token(
+    db: AsyncSession = Depends(get_db),
+    auth_ctx: AuthContext = Depends(get_current_auth_context),
+) -> Any:
+    """Alias endpoint for clearing device FCM token on logout."""
+    if auth_ctx.user:
+        auth_ctx.user.fcm_token = None
+        await db.commit()
+    return {"detail": "Device token removed successfully"}

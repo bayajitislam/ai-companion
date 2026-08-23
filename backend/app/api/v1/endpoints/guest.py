@@ -1,17 +1,19 @@
+import asyncio
 import hashlib
+import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_optional_current_auth_context, get_optional_current_user
 from app.core.rate_limit import limiter
 from app.core.security import create_guest_access_token
-from app.db.session import get_db
+from app.db.session import AsyncSessionLocal, get_db
 from app.models.character import Character
 from app.models.config import AppConfig
 from app.models.guest import AnalyticsEvent, GuestSession
@@ -21,8 +23,44 @@ from app.schemas.guest import (
     GuestSessionCreate,
     GuestSessionResponse,
 )
+from app.services.fcm_service import send_fcm_notification
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+async def schedule_guest_followup_notification(guest_session_id: uuid.UUID, delay_seconds: int = 300):
+    """Wait 5 minutes and send a push notification if the guest has not yet registered an account."""
+    await asyncio.sleep(delay_seconds)
+    async with AsyncSessionLocal() as db:
+        try:
+            sess_res = await db.execute(select(GuestSession).where(GuestSession.id == guest_session_id))
+            guest_session = sess_res.scalar_one_or_none()
+            if not guest_session or guest_session.converted_user_id is not None:
+                logger.info(f"[GUEST PUSH] Guest {guest_session_id} converted or deleted. Skipping follow-up notification.")
+                return
+
+            user_res = await db.execute(select(User).where(User.id == guest_session_id))
+            guest_user = user_res.scalar_one_or_none()
+            if not guest_user or not guest_user.fcm_token or not guest_user.push_notifications_enabled:
+                logger.info(f"[GUEST PUSH] Guest {guest_session_id} has no registered FCM token or disabled push.")
+                return
+
+            title = "Lashara is waiting for you 💕"
+            body = "Hey! I'm still here... Come chat with me and create your account to save our memories!"
+            data_payload = {"target_screen": "/chats", "guest_followup": "true"}
+
+            sent = await send_fcm_notification(
+                fcm_token=guest_user.fcm_token,
+                title=title,
+                body=body,
+                data_payload=data_payload,
+            )
+            if sent:
+                logger.info(f"[GUEST PUSH SUCCESS] 5-min follow-up notification dispatched to guest {guest_session_id}.")
+        except Exception as e:
+            logger.error(f"[GUEST PUSH ERROR] Error sending 5-min guest notification: {e}")
 
 
 def hash_guest_token(token: str) -> str:
@@ -33,6 +71,7 @@ def hash_guest_token(token: str) -> str:
 @limiter.limit("20/minute")
 async def create_guest_session(
     request: Request,
+    background_tasks: BackgroundTasks,
     body: Optional[GuestSessionCreate] = None,
     db: AsyncSession = Depends(get_db),
 ):
@@ -177,6 +216,9 @@ async def create_guest_session(
         guest_id=guest_session.id,
         guest_token=raw_guest_token,
     )
+
+    # Schedule 5-minute follow-up push notification for non-converted guest
+    background_tasks.add_task(schedule_guest_followup_notification, guest_session.id, 300)
 
     return GuestSessionResponse(
         access_token=access_token,

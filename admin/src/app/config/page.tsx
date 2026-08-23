@@ -57,7 +57,7 @@ export default function ConfigPage() {
   const [minSupportedVersion, setMinSupportedVersion] = useState("1.0.0");
   const [latestVersion, setLatestVersion] = useState("1.0.0");
   const [forceUpdateMessage, setForceUpdateMessage] = useState("A critical update is required to continue using the application.");
-  const [playStoreUrl, setPlayStoreUrl] = useState("https://play.google.com/store/apps/details?id=com.luma.ai");
+  const [playStoreUrl, setPlayStoreUrl] = useState("https://play.google.com/store/apps/details?id=com.lashara.ai");
 
   // Model Routing
   const [freeProvider, setFreeProvider] = useState("gemini");
@@ -94,7 +94,7 @@ export default function ConfigPage() {
         setMinSupportedVersion(data.min_supported_version || "1.0.0");
         setLatestVersion(data.latest_version || "1.0.0");
         setForceUpdateMessage(data.force_update_message || "A critical update is required to continue using the application.");
-        setPlayStoreUrl(data.play_store_url || "https://play.google.com/store/apps/details?id=com.luma.ai");
+        setPlayStoreUrl(data.play_store_url || "https://play.google.com/store/apps/details?id=com.lashara.ai");
 
         setFreeProvider(data.free_user_provider || "gemini");
         setFreeModel(data.free_user_model || "gemini-2.5-flash");

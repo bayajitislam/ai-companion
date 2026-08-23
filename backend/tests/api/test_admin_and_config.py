@@ -75,15 +75,14 @@ async def test_delete_user_account(client: AsyncClient, db_session):
     token = login_res.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    # Delete account
+    # Delete account (schedules 30-day grace period)
     del_res = await client.delete("/api/v1/me", headers=headers)
     assert del_res.status_code == 200
-    assert "deleted" in del_res.json()["message"]
+    assert "scheduled" in del_res.json()["message"].lower()
 
-    # Verify user profile falls back to guest session status after deletion
+    # Verify inactive user token request is rejected
     profile_res = await client.get("/api/v1/me", headers=headers)
-    assert profile_res.status_code == 200
-    assert profile_res.json()["is_guest"] is True
+    assert profile_res.status_code == 401
 
 
 @pytest.mark.asyncio

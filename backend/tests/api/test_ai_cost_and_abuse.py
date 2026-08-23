@@ -117,6 +117,15 @@ async def test_oversized_message_rejected(client: AsyncClient, db_session):
 @pytest.mark.asyncio
 async def test_idempotency_prevents_duplicate_ai_generation(client: AsyncClient, db_session):
     """Verify repeating identical idempotency_key returns cached assistant response without duplicate AI billing."""
+    config_res = await db_session.execute(select(AppConfig).where(AppConfig.id == 1))
+    app_config = config_res.scalar_one_or_none()
+    if not app_config:
+        app_config = AppConfig(id=1, ai_generation_enabled=True)
+        db_session.add(app_config)
+    else:
+        app_config.ai_generation_enabled = True
+    await db_session.commit()
+
     user = User(email="idempotent@example.com", hashed_password="pw", is_active=True)
     db_session.add(user)
     char = Character(name="Idempotent Waifu", title="Title", system_prompt="Prompt", is_public=True)

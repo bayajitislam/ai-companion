@@ -334,6 +334,7 @@ async def send_message(
         await db.execute(
             select(User).where(User.id == current_user.id).with_for_update()
         )
+        await enforce_user_daily_quota(db, current_user, config)
     # Route AI Provider and Model based on user tier (VIP Premium vs Free / Guest)
     if not auth_context.is_guest and auth_context.user.is_premium:
         provider = config.vip_user_provider or "gemini"

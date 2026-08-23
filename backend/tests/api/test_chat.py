@@ -102,18 +102,28 @@ async def test_send_message_and_receive_ai_response(client: AsyncClient, db_sess
     )
     conv_id = conv_res.json()["id"]
 
-    # Send user message
-    send_res = await client.post(
-        f"/api/v1/conversations/{conv_id}/messages",
-        json={"content": "What is the meaning of existence?"},
-        headers=headers,
-    )
-    assert send_res.status_code == 201
-    ai_msg = send_res.json()
-    assert ai_msg["sender"] == "assistant"
-    assert "content" in ai_msg
-    assert len(ai_msg["content"]) > 0
-    assert ai_msg["tokens_used"] >= 0
+    from unittest.mock import patch
+    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response") as mock_ai:
+        mock_ai.return_value = {
+            "content": "Existence is beauty.",
+            "tokens_used": 10,
+            "input_tokens": 5,
+            "output_tokens": 5,
+            "model_used": "gemini-3.5-flash",
+            "cost_usd": 0.0001,
+        }
+        # Send user message
+        send_res = await client.post(
+            f"/api/v1/conversations/{conv_id}/messages",
+            json={"content": "What is the meaning of existence?"},
+            headers=headers,
+        )
+        assert send_res.status_code == 201
+        ai_msg = send_res.json()
+        assert ai_msg["sender"] == "assistant"
+        assert "content" in ai_msg
+        assert len(ai_msg["content"]) > 0
+        assert ai_msg["tokens_used"] >= 0
 
     # Fetch history
     history_res = await client.get(
@@ -149,26 +159,36 @@ async def test_message_idempotency_prevents_duplicate_generation(client: AsyncCl
 
     idem_key = "unique_mobile_retry_12345"
 
-    # 1st Send
-    res1 = await client.post(
-        f"/api/v1/conversations/{conv_id}/messages",
-        json={"content": "Hello world", "idempotency_key": idem_key},
-        headers=headers,
-    )
-    assert res1.status_code == 201
-    msg1 = res1.json()
+    from unittest.mock import patch
+    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response") as mock_ai:
+        mock_ai.return_value = {
+            "content": "Cached response",
+            "tokens_used": 10,
+            "input_tokens": 5,
+            "output_tokens": 5,
+            "model_used": "gemini-3.5-flash",
+            "cost_usd": 0.0001,
+        }
+        # 1st Send
+        res1 = await client.post(
+            f"/api/v1/conversations/{conv_id}/messages",
+            json={"content": "Hello world", "idempotency_key": idem_key},
+            headers=headers,
+        )
+        assert res1.status_code == 201
+        msg1 = res1.json()
 
-    # 2nd Send (Retry with same idempotency key)
-    res2 = await client.post(
-        f"/api/v1/conversations/{conv_id}/messages",
-        json={"content": "Hello world", "idempotency_key": idem_key},
-        headers=headers,
-    )
-    assert res2.status_code == 201
-    msg2 = res2.json()
+        # 2nd Send (Retry with same idempotency key)
+        res2 = await client.post(
+            f"/api/v1/conversations/{conv_id}/messages",
+            json={"content": "Hello world", "idempotency_key": idem_key},
+            headers=headers,
+        )
+        assert res2.status_code == 201
+        msg2 = res2.json()
 
-    # Verify same assistant response message ID returned
-    assert msg1["id"] == msg2["id"]
+        # Verify same assistant response message ID returned
+        assert msg1["id"] == msg2["id"]
 
 
 @pytest.mark.asyncio

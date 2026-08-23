@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1.endpoints import admin, ads, auth, characters, config, conversations, guest, health, me, payments, reports, uploads, websocket
+from app.api.v1.endpoints import admin, ads, auth, characters, config, conversations, guest, health, me, notifications, payments, reports, uploads, websocket
 
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["health"])
@@ -15,3 +15,4 @@ api_router.include_router(uploads.router, prefix="/uploads", tags=["uploads"])
 api_router.include_router(ads.router, prefix="/ads", tags=["ads"])
 api_router.include_router(payments.router, prefix="/payments", tags=["payments"])
 api_router.include_router(websocket.router, prefix="/ws", tags=["websocket"])
+api_router.include_router(notifications.router, tags=["notifications"])

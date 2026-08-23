@@ -26,7 +26,7 @@ class AppConfig(Base):
         Text, default="A critical update is required to continue using the application.", nullable=True
     )
     play_store_url: Mapped[Optional[str]] = mapped_column(
-        String(500), default="https://play.google.com/store/apps/details?id=com.luma.ai", nullable=True
+        String(500), default="https://play.google.com/store/apps/details?id=com.lashara.ai", nullable=True
     )
 
     # AdMob Remote Controls
@@ -62,6 +62,7 @@ class AppConfig(Base):
     # Guest Experience & Interstitial Ad Remote Controls
     guest_experience_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     guest_ai_replies_limit: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    guest_avatar_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     interstitial_ad_frequency: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
 
     # Provider API Key Vault (Server-side Encrypted/Protected)

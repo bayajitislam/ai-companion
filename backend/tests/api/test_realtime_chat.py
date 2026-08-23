@@ -47,17 +47,23 @@ async def test_stream_messages_sse(client: AsyncClient, db_session):
     )
     conv_id = conv_res.json()["id"]
 
-    # POST stream message
-    stream_res = await client.post(
-        f"/api/v1/conversations/{conv_id}/messages/stream",
-        json={"content": "Hello via SSE stream!"},
-        headers=headers,
-    )
-    assert stream_res.status_code == 200
-    assert "text/event-stream" in stream_res.headers["content-type"]
-    body_text = stream_res.text
-    assert "chunk" in body_text
-    assert "done" in body_text
+    async def mock_stream(*args, **kwargs):
+        yield "Hello "
+        yield "world!"
+
+    from unittest.mock import patch
+    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response_stream", side_effect=mock_stream):
+        # POST stream message
+        stream_res = await client.post(
+            f"/api/v1/conversations/{conv_id}/messages/stream",
+            json={"content": "Hello via SSE stream!"},
+            headers=headers,
+        )
+        assert stream_res.status_code == 200
+        assert "text/event-stream" in stream_res.headers["content-type"]
+        body_text = stream_res.text
+        assert "chunk" in body_text
+        assert "done" in body_text
 
 
 def test_websocket_chat_streaming():
@@ -113,22 +119,28 @@ def test_websocket_chat_streaming():
         )
         conv_id = conv_res.json()["id"]
 
-        # Connect to WebSocket
-        with test_client.websocket_connect(f"/api/v1/ws/conversations/{conv_id}?token={token}") as websocket:
-            websocket.send_json({"content": "Hello real-time WebSocket!"})
-            
-            chunks = []
-            done_received = False
+        async def mock_stream_ws(*args, **kwargs):
+            yield "WebSocket "
+            yield "response!"
 
-            while not done_received:
-                data = websocket.receive_json()
-                if data["type"] == "chunk":
-                    chunks.append(data["content"])
-                elif data["type"] == "done":
-                    done_received = True
-                    assert "message_id" in data
-                    assert "full_content" in data
+        from unittest.mock import patch
+        with patch("app.api.v1.endpoints.websocket.generate_companion_ai_response_stream", side_effect=mock_stream_ws):
+            # Connect to WebSocket
+            with test_client.websocket_connect(f"/api/v1/ws/conversations/{conv_id}?token={token}") as websocket:
+                websocket.send_json({"content": "Hello real-time WebSocket!"})
+                
+                chunks = []
+                done_received = False
 
-            assert len(chunks) > 0
+                while not done_received:
+                    data = websocket.receive_json()
+                    if data["type"] == "chunk":
+                        chunks.append(data["content"])
+                    elif data["type"] == "done":
+                        done_received = True
+                        assert "message_id" in data
+                        assert "full_content" in data
+
+                assert len(chunks) > 0
     finally:
         app.dependency_overrides.clear()

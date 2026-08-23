@@ -14,6 +14,7 @@ import {
   Bot,
   MessageSquare,
   BookOpen,
+  Bell,
   X,
 } from "lucide-react";
 
@@ -36,6 +37,12 @@ const navSections = [
     items: [
       { name: "User Accounts",   href: "/users",   icon: Users },
       { name: "Safety Reports",  href: "/reports", icon: ShieldAlert },
+    ],
+  },
+  {
+    title: "Marketing & Engagement",
+    items: [
+      { name: "Push Notifications", href: "/notifications", icon: Bell },
     ],
   },
   {

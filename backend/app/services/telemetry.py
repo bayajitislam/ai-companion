@@ -36,12 +36,16 @@ async def log_system_error(
             message=sanitized_message,
             user_email=user_email,
         )
-        db.add(error_log)
-        await db.commit()
-        await db.refresh(error_log)
+        async with db.begin_nested():
+            db.add(error_log)
         logger.info(f"[{severity.upper()}] Telemetry Logged ({source}): {sanitized_message[:100]}")
         return error_log
     except Exception as e:
         logger.error(f"Failed to record system error log: {e}")
-        await db.rollback()
-        raise e
+        return SystemErrorLog(
+            error_type=error_type,
+            severity=severity,
+            source=source,
+            message=sanitized_message,
+            user_email=user_email,
+        )

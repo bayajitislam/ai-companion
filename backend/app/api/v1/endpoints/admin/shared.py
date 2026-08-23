@@ -101,6 +101,8 @@ class AdminUserResponse(BaseModel):
     # Task 11 Fix 3: raw google_id (OAuth sub-claim PII) replaced with safe boolean.
     # Admin UI only needs to know whether Google SSO is linked, not the raw identifier.
     has_google_account: bool = False
+    has_fcm_token: bool = False
+    push_notifications_enabled: bool = True
     total_tokens_used: int = 0
     total_conversations: int = 0
     created_at: Any

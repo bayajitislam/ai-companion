@@ -167,7 +167,7 @@ async def websocket_chat_endpoint(
                 model_name = config.free_user_model or "gemini-2.5-flash"
 
             # Build personalized system prompt with user context
-            user_display_name = "friend" if auth_context.is_guest else (auth_context.user.full_name or auth_context.user.username or "friend")
+            user_display_name = "friend" if auth_context.is_guest else (auth_context.user.full_name or auth_context.user.email or "friend")
             personalized_system_prompt = (
                 f"{conv.character.system_prompt}\n\n"
                 f"User Context: You are chatting with {user_display_name}. "

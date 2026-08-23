@@ -1,11 +1,14 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from app.core.security import get_password_hash
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
+    AuthContext,
     get_current_active_user,
+    get_current_auth_context,
     get_db,
     get_optional_current_auth_context,
     get_optional_current_user,
@@ -33,6 +36,9 @@ async def get_current_user_profile(
     """Fetch current unified profile & widget status for registered users, guests, or anonymous visitors."""
     config = await get_system_config(db)
     start_of_day = get_start_of_day_utc()
+    now_utc = datetime.now(timezone.utc)
+    next_reset_utc = (now_utc + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    reset_seconds_remaining = max(0, int((next_reset_utc - now_utc).total_seconds()))
 
     current_user = ctx.user if ctx and not ctx.is_guest else None
 
@@ -52,6 +58,39 @@ async def get_current_user_profile(
         )
         total_cost = cost_res.scalar() or 0.0
 
+        # Compute total favorited companions count
+        from app.models.favorite import UserFavorite
+        fav_res = await db.execute(
+            select(func.count(UserFavorite.id)).where(UserFavorite.user_id == current_user.id)
+        )
+        favorites_count = fav_res.scalar_one()
+
+        # Compute total user messages sent across all time
+        total_msg_res = await db.execute(
+            select(func.count(Message.id))
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .where(
+                Conversation.user_id == current_user.id,
+                Message.sender == "user",
+            )
+        )
+        total_messages_sent = total_msg_res.scalar_one()
+
+        # Update and evaluate daily login streak
+        today_date = now_utc.date()
+        if current_user.last_active_date is None:
+            current_user.current_streak_days = 1
+            current_user.last_active_date = today_date
+            await db.commit()
+        elif current_user.last_active_date == today_date - timedelta(days=1):
+            current_user.current_streak_days += 1
+            current_user.last_active_date = today_date
+            await db.commit()
+        elif current_user.last_active_date < today_date - timedelta(days=1):
+            current_user.current_streak_days = 1
+            current_user.last_active_date = today_date
+            await db.commit()
+
         # Check if user converted from a guest session
         is_converted = current_user.signup_guest_session_id is not None
 
@@ -65,6 +104,7 @@ async def get_current_user_profile(
             is_premium=current_user.is_premium,
             is_superuser=current_user.is_superuser,
             created_at=current_user.created_at,
+            deletion_scheduled_at=current_user.deletion_scheduled_at,
             messages_sent_today=quota_info["messages_sent_today"],
             base_daily_limit=quota_info["base_daily_limit"],
             bonus_messages_today=quota_info["bonus_messages_today"],
@@ -74,6 +114,10 @@ async def get_current_user_profile(
             estimated_ai_cost_today_usd=round(float(total_cost), 6),
             rewarded_ads_enabled=quota_info["rewarded_ads_enabled"],
             rewarded_ad_bonus_per_view=quota_info["rewarded_ad_bonus_per_view"],
+            favorites_count=favorites_count,
+            total_messages_sent=total_messages_sent,
+            daily_streak_days=current_user.current_streak_days,
+            reset_seconds_remaining=reset_seconds_remaining,
             guest_session_id=str(current_user.signup_guest_session_id) if current_user.signup_guest_session_id else None,
             is_converted_guest=is_converted,
         )
@@ -99,6 +143,7 @@ async def get_current_user_profile(
                 is_guest=True,
                 email=None,
                 full_name="Stranger!",
+                avatar_url=config.guest_avatar_url if config else None,
                 is_verified=False,
                 is_premium=False,
                 is_superuser=False,
@@ -112,6 +157,10 @@ async def get_current_user_profile(
                 estimated_ai_cost_today_usd=0.0,
                 rewarded_ads_enabled=config.rewarded_ads_enabled if config else True,
                 rewarded_ad_bonus_per_view=config.rewarded_ad_bonus_messages if config else 5,
+                favorites_count=0,
+                total_messages_sent=replies_used,
+                daily_streak_days=1,
+                reset_seconds_remaining=reset_seconds_remaining,
                 guest_token=raw_token,
                 guest_session_id=str(guest_session.id),
                 is_converted_guest=guest_session.converted_user_id is not None,
@@ -124,6 +173,7 @@ async def get_current_user_profile(
         is_guest=True,
         email=None,
         full_name="Stranger!",
+        avatar_url=config.guest_avatar_url if config else None,
         is_verified=False,
         is_premium=False,
         is_superuser=False,
@@ -137,6 +187,10 @@ async def get_current_user_profile(
         estimated_ai_cost_today_usd=0.0,
         rewarded_ads_enabled=config.rewarded_ads_enabled if config else True,
         rewarded_ad_bonus_per_view=config.rewarded_ad_bonus_messages if config else 5,
+        favorites_count=0,
+        total_messages_sent=0,
+        daily_streak_days=1,
+        reset_seconds_remaining=reset_seconds_remaining,
         guest_token=None,
         guest_session_id=None,
         is_converted_guest=False,
@@ -155,6 +209,13 @@ async def update_current_user_profile(
         current_user.full_name = user_in.full_name.strip() if user_in.full_name else None
     if user_in.avatar_url is not None:
         current_user.avatar_url = user_in.avatar_url
+    if user_in.password:
+        if len(user_in.password) < 8:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Password must be at least 8 characters long.",
+            )
+        current_user.hashed_password = get_password_hash(user_in.password)
 
     db.add(current_user)
     await db.commit()
@@ -193,7 +254,51 @@ async def delete_current_user_account(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ) -> Any:
-    """Permanently delete authenticated user account and all personal data (Google Play compliant)."""
-    await db.delete(current_user)
+    """Schedule account for deletion with 30-day grace period. User can log back in within 30 days to cancel."""
+    now_utc = datetime.now(timezone.utc)
+    permanent_deletion_at = now_utc + timedelta(days=30)
+
+    current_user.is_active = False
+    current_user.deletion_scheduled_at = now_utc
     await db.commit()
-    return {"message": "Account and all associated personal data have been permanently deleted."}
+
+    return {
+        "detail": "Account scheduled for deletion in 30 days. Log in anytime before then to restore your account.",
+        "deletion_scheduled_at": now_utc.isoformat(),
+        "permanent_deletion_at": permanent_deletion_at.isoformat(),
+    }
+
+
+@router.post("/me/device-token", status_code=status.HTTP_200_OK)
+async def register_device_fcm_token(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    auth_ctx: AuthContext = Depends(get_current_auth_context),
+) -> Any:
+    """Register or update device FCM token and push notification preference for authenticated user or guest."""
+    token = payload.get("fcm_token")
+    enabled = payload.get("push_enabled", True)
+
+    target_user = auth_ctx.user
+    if not target_user and auth_ctx.guest_session:
+        res = await db.execute(select(User).where(User.id == auth_ctx.guest_session.id))
+        target_user = res.scalar_one_or_none()
+
+    if target_user:
+        target_user.fcm_token = token
+        target_user.push_notifications_enabled = enabled
+        await db.commit()
+    return {"detail": "Device token updated successfully", "push_enabled": enabled}
+
+
+@router.delete("/me/device-token", status_code=status.HTTP_200_OK)
+async def unregister_device_fcm_token(
+    db: AsyncSession = Depends(get_db),
+    auth_ctx: AuthContext = Depends(get_current_auth_context),
+) -> Any:
+    """Clear device FCM token on logout."""
+    if auth_ctx.user:
+        auth_ctx.user.fcm_token = None
+        await db.commit()
+    return {"detail": "Device token removed successfully"}
+

@@ -205,6 +205,8 @@ export interface AdminUser {
   is_premium: boolean;
   // Task 11 Fix 3: raw google_id PII replaced with safe boolean on the backend.
   has_google_account: boolean;
+  has_fcm_token?: boolean;
+  push_notifications_enabled?: boolean;
   total_tokens_used: number;
   total_conversations: number;
   created_at: string;
@@ -233,4 +235,41 @@ export interface CharacterDistributionPoint {
   percentage: number;
 }
 
+export interface DeletedUserRecord {
+  id: string;
+  email: string;
+  original_user_id?: string | null;
+  deletion_requested_at?: string | null;
+  permanently_deleted_at: string;
+}
 
+export interface NotificationCampaign {
+  id: string;
+  title: string;
+  body: string;
+  target_screen: string;
+  sent_count: number;
+  click_count: number;
+  created_at: string;
+  ctr_percent: number;
+}
+
+export interface NotificationAnalyticsResponse {
+  total_campaigns: number;
+  total_sent: number;
+  total_clicks: number;
+  average_ctr_percent: number;
+  firebase_configured: boolean;
+  campaigns: NotificationCampaign[];
+}
+
+export const notificationApi = {
+  sendTest: (payload: { email: string; title: string; body: string; target_screen?: string }) =>
+    api.post<{ status: string; detail: string }>("/admin/notifications/send-test", payload),
+
+  broadcast: (payload: { title: string; body: string; target_screen: string }) =>
+    api.post<NotificationCampaign>("/admin/notifications/broadcast", payload),
+
+  getAnalytics: () =>
+    api.get<NotificationAnalyticsResponse>("/admin/notifications/analytics"),
+};

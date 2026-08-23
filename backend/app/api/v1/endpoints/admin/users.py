@@ -128,6 +128,8 @@ async def list_all_users(
             "is_premium": u.is_premium,
             # Task 11 Fix 3: raw google_id replaced with safe boolean
             "has_google_account": u.google_id is not None,
+            "has_fcm_token": u.fcm_token is not None,
+            "push_notifications_enabled": u.push_notifications_enabled,
             "total_tokens_used": token_map.get(u.id, 0),
             "total_conversations": conv_map.get(u.id, 0),
             "created_at": u.created_at,
@@ -268,3 +270,54 @@ async def delete_user_by_admin(
         details=f"Deleted user {email}",
     )
     return {"message": "User account deleted successfully."}
+
+
+@router.get("/deleted-users")
+async def list_deleted_user_emails(
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+    limit: int = 50,
+    offset: int = 0,
+) -> Any:
+    """List silently retained deleted user emails and deletion timestamps for admin auditing."""
+    from app.models.deleted_user_email import DeletedUserEmail
+    total_count = (await db.execute(select(func.count(DeletedUserEmail.id)))).scalar_one()
+
+    result = await db.execute(
+        select(DeletedUserEmail)
+        .order_by(DeletedUserEmail.permanently_deleted_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    records = result.scalars().all()
+
+    return {
+        "total": total_count,
+        "items": [
+            {
+                "id": str(r.id),
+                "email": r.email,
+                "original_user_id": str(r.original_user_id) if r.original_user_id else None,
+                "deletion_requested_at": r.deletion_requested_at,
+                "permanently_deleted_at": r.permanently_deleted_at,
+            }
+            for r in records
+        ],
+    }
+
+
+@router.post("/users/purge-expired")
+async def trigger_purge_expired_accounts(
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Trigger sweep to permanently purge accounts past their 30-day deletion grace period."""
+    from app.services.user_cleanup import purge_all_expired_deleted_accounts
+    purged_count = await purge_all_expired_deleted_accounts(db)
+    await log_admin_action(
+        db=db, admin_user=admin_user, action="purge_expired_accounts",
+        target_type="system", target_id="batch",
+        details=f"Purged {purged_count} expired accounts past 30-day grace period.",
+    )
+    return {"message": f"Successfully purged {purged_count} expired user accounts."}
+
