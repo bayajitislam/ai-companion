@@ -8,12 +8,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_db, get_system_config
+from app.api.deps import AuthContext, get_db, get_system_config
 from app.core.character_access import CharacterAccessPolicy
 from app.core.config import settings
 from app.core.quota import check_global_ai_capacity, get_user_daily_quota_status
 from app.models.character import Character
 from app.models.conversation import Conversation
+from app.models.guest import GuestSession
 from app.models.message import Message
 from app.models.user import User
 from app.schemas.token import TokenPayload
@@ -25,7 +26,7 @@ from app.services.ai_gateway import (
 router = APIRouter()
 
 
-async def get_ws_user(token: Optional[str], db: AsyncSession) -> Optional[User]:
+async def get_ws_auth_context(token: Optional[str], db: AsyncSession) -> Optional[AuthContext]:
     if not token:
         return None
     try:
@@ -35,12 +36,23 @@ async def get_ws_user(token: Optional[str], db: AsyncSession) -> Optional[User]:
         token_data = TokenPayload(**payload)
         if token_data.sub is None:
             return None
+
+        # 1. Guest Session Token
+        if token_data.is_guest or payload.get("is_guest") is True:
+            guest_id = uuid.UUID(token_data.sub)
+            result = await db.execute(select(GuestSession).where(GuestSession.id == guest_id))
+            guest_session = result.scalar_one_or_none()
+            if not guest_session:
+                return None
+            return AuthContext(is_guest=True, guest_session=guest_session, role_tier="guest")
+
+        # 2. Registered User Token
         user_id = uuid.UUID(token_data.sub)
         result = await db.execute(select(User).where(User.id == user_id))
         user = result.scalar_one_or_none()
         if not user or not user.is_active:
             return None
-        return user
+        return AuthContext(is_guest=False, user=user, role_tier="premium" if user.is_premium else "regular")
     except Exception:
         return None
 
@@ -55,11 +67,14 @@ async def websocket_chat_endpoint(
     """Bidirectional WebSocket route for real-time companion chat & streaming AI responses."""
     await websocket.accept()
 
-    user = await get_ws_user(token, db)
-    if not user:
+    auth_context = await get_ws_auth_context(token, db)
+    if not auth_context:
         await websocket.send_json({"type": "error", "message": "Authentication failed"})
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
+
+    user_val = auth_context.guest_session if auth_context.is_guest else auth_context.user
+    user_id_val = user_val.id
 
     config = await get_system_config(db)
     if not config.ai_generation_enabled:
@@ -71,7 +86,7 @@ async def websocket_chat_endpoint(
     result = await db.execute(
         select(Conversation)
         .options(selectinload(Conversation.character))
-        .where(Conversation.id == conversation_id, Conversation.user_id == user.id)
+        .where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
     )
     conv = result.scalar_one_or_none()
     if not conv or not conv.character:
@@ -80,11 +95,12 @@ async def websocket_chat_endpoint(
         return
 
     # Enforce Server-Side Character Access Policy on WebSocket connection
-    eval_res = CharacterAccessPolicy.evaluate(conv.character, user=user)
-    if not eval_res["allowed"]:
-        await websocket.send_json({"type": "error", "message": eval_res["reason"]})
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
+    if not auth_context.is_guest:
+        eval_res = CharacterAccessPolicy.evaluate(conv.character, user=auth_context.user)
+        if not eval_res["allowed"]:
+            await websocket.send_json({"type": "error", "message": eval_res["reason"]})
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
 
     try:
         while True:
@@ -114,27 +130,21 @@ async def websocket_chat_endpoint(
                 )
                 continue
 
-            # Check User Daily Quota (Free & VIP)
-            if not user.is_superuser:
-                status_info = await get_user_daily_quota_status(db, user, config)
-                if not status_info["is_unlimited"] and status_info["messages_sent_today"] >= status_info["total_allowed_today"]:
-                    await websocket.send_json(
-                        {
-                            "type": "error",
-                            "message": f"Daily AI message limit reached ({status_info['messages_sent_today']}/{status_info['total_allowed_today']}). Watch a rewarded ad or upgrade to VIP.",
-                        }
-                    )
-                    continue
-
-            # 1. Save user message
-            user_msg = Message(
-                conversation_id=conv.id,
-                sender="user",
-                content=user_text,
-                tokens_used=0,
-            )
-            db.add(user_msg)
-            await db.commit()
+            # Check User / Guest Daily Quota
+            status_info = await get_user_daily_quota_status(db, user_val, config)
+            if not status_info["is_unlimited"] and status_info["messages_sent_today"] >= status_info["total_allowed_today"]:
+                err_msg = (
+                    "Guest trial limit reached. Please register or log in to continue chatting!"
+                    if auth_context.is_guest
+                    else f"Daily AI message limit reached ({status_info['messages_sent_today']}/{status_info['total_allowed_today']}). Watch a rewarded ad or upgrade to VIP."
+                )
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "message": err_msg,
+                    }
+                )
+                continue
 
             # 2. Fetch history
             history_result = await db.execute(
@@ -145,16 +155,24 @@ async def websocket_chat_endpoint(
             past_messages = history_result.scalars().all()
             message_history = [
                 {"sender": m.sender, "content": m.content}
-                for m in past_messages[:-1]
+                for m in past_messages
             ]
 
             # Route AI Provider and Model based on user tier (VIP Premium vs Free)
-            if user.is_premium:
+            if not auth_context.is_guest and auth_context.user.is_premium:
                 provider = config.vip_user_provider or "gemini"
                 model_name = config.vip_user_model or "gemini-2.5-flash"
             else:
                 provider = config.free_user_provider or "gemini"
                 model_name = config.free_user_model or "gemini-2.5-flash"
+
+            # Build personalized system prompt with user context
+            user_display_name = "friend" if auth_context.is_guest else (auth_context.user.full_name or auth_context.user.username or "friend")
+            personalized_system_prompt = (
+                f"{conv.character.system_prompt}\n\n"
+                f"User Context: You are chatting with {user_display_name}. "
+                f"Address them by their name ({user_display_name}) naturally when appropriate."
+            )
 
             # 3. Stream AI response chunks token-by-token over WebSocket
             full_chunks = []
@@ -162,7 +180,7 @@ async def websocket_chat_endpoint(
                 async for chunk in generate_companion_ai_response_stream(
                     provider=provider,
                     model_name=model_name,
-                    system_prompt=conv.character.system_prompt,
+                    system_prompt=personalized_system_prompt,
                     character_name=conv.character.name,
                     message_history=message_history,
                     user_message=user_text,
@@ -172,17 +190,34 @@ async def websocket_chat_endpoint(
                     full_chunks.append(chunk)
                     await websocket.send_json({"type": "chunk", "content": chunk})
             except Exception as stream_err:
-                error_fallback = "Server is currently experiencing high traffic. Please try again in a few seconds."
-                full_chunks.append(error_fallback)
-                await websocket.send_json({"type": "chunk", "content": error_fallback})
+                err_msg = str(stream_err)
+                if "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg:
+                    clean_error = "AI service quota temporarily exhausted. Please wait a moment and try again."
+                else:
+                    clean_error = f"AI service error: {err_msg}"
+
+                await websocket.send_json({"type": "error", "message": clean_error})
+                continue
 
             full_response = "".join(full_chunks)
+            if not full_response:
+                await websocket.send_json({"type": "error", "message": "Received empty response from AI service."})
+                continue
+
+            # 4. Save user message & assistant response atomically only on stream success
+            user_msg = Message(
+                conversation_id=conv.id,
+                sender="user",
+                content=user_text,
+                tokens_used=0,
+            )
+            db.add(user_msg)
+
             in_tokens = (len(user_text) + len(conv.character.system_prompt)) // 4
             out_tokens = len(full_response) // 4
             tot_tokens = in_tokens + out_tokens
             cost = calculate_ai_cost(model_name, in_tokens, out_tokens)
 
-            # 4. Save assistant response
             assistant_msg = Message(
                 conversation_id=conv.id,
                 sender="assistant",
@@ -194,6 +229,11 @@ async def websocket_chat_endpoint(
                 cost_usd=cost,
             )
             db.add(assistant_msg)
+
+            # If guest user, increment guest replies used count
+            if auth_context.is_guest and auth_context.guest_session:
+                auth_context.guest_session.ai_replies_used += 1
+
             conv.updated_at = datetime.now(timezone.utc)
             await db.commit()
 

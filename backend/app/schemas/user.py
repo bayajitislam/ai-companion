@@ -9,6 +9,7 @@ from app.core.disposable_emails import is_disposable_email
 class UserBase(BaseModel):
     email: EmailStr
     full_name: Optional[str] = None
+    avatar_url: Optional[str] = None
 
     @field_validator("email")
     @classmethod
@@ -28,10 +29,12 @@ class UserCreate(UserBase):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+    guest_token: Optional[str] = None
 
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
+    avatar_url: Optional[str] = None
     password: Optional[str] = None
 
 
@@ -78,6 +81,7 @@ class UnifiedUserProfileResponse(BaseModel):
     is_guest: bool = False
     email: Optional[str] = None
     full_name: Optional[str] = None
+    avatar_url: Optional[str] = None
     is_verified: bool = False
     is_premium: bool = False
     is_superuser: bool = False

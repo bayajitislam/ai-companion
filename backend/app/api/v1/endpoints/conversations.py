@@ -1,4 +1,5 @@
 import json
+import random
 import uuid
 from datetime import datetime, timezone
 from typing import Any, List
@@ -32,6 +33,43 @@ from app.services.gemini import summarize_conversation_history
 router = APIRouter()
 
 
+def resolve_formatted_greeting(character: Character, auth_context: AuthContext) -> str:
+    """Extract display name, pick a candidate greeting from multiline/JSON array, and substitute {user_name}."""
+    if not character or not character.greeting:
+        return f"Hello! I'm {character.name if character else 'your companion'}. Happy to talk with you! 💕"
+
+    # Resolve display name
+    if auth_context.is_guest:
+        user_name = auth_context.guest_session.full_name if hasattr(auth_context.guest_session, "full_name") and auth_context.guest_session.full_name else "friend"
+    else:
+        user = auth_context.user
+        user_name = user.full_name or getattr(user, "username", None) or "friend"
+
+    raw_greeting = character.greeting.strip()
+    candidate_greetings = []
+
+    # Check if greeting uses explicit delimiter |||
+    if "|||" in raw_greeting:
+        candidate_greetings = [g.strip() for g in raw_greeting.split("|||") if g.strip()]
+    # Check if greeting is JSON array
+    elif raw_greeting.startswith("[") and raw_greeting.endswith("]"):
+        try:
+            parsed = json.loads(raw_greeting)
+            if isinstance(parsed, list):
+                candidate_greetings = [str(g).strip() for g in parsed if str(g).strip()]
+        except Exception:
+            pass
+
+    # Fallback to multiline splitting by \n if not ||| or JSON array
+    if not candidate_greetings:
+        candidate_greetings = [g.strip() for g in raw_greeting.split("\n") if g.strip()]
+
+    selected = random.choice(candidate_greetings) if candidate_greetings else raw_greeting
+
+    # Template replacement
+    return selected.replace("{user_name}", user_name)
+
+
 
 
 @router.post("", response_model=ConversationResponse, status_code=status.HTTP_201_CREATED)
@@ -58,6 +96,23 @@ async def create_conversation(
                 headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
             )
         user_id_val = auth_context.guest_session.id
+        
+        # Foreign key safety check for guest user record in users table
+        guest_user = await db.scalar(select(User).where(User.id == user_id_val))
+        if not guest_user:
+            now_utc = datetime.now(timezone.utc)
+            guest_user = User(
+                id=user_id_val,
+                email=f"guest_{user_id_val.hex[:12]}@lashara.guest",
+                hashed_password=f"guest_hash_{user_id_val.hex[:16]}",
+                full_name="Stranger!",
+                is_active=True,
+                is_verified=False,
+                is_premium=False,
+                created_at=now_utc,
+            )
+            db.add(guest_user)
+            await db.commit()
     else:
         current_user = auth_context.user
         if not character.is_public and character.creator_id != current_user.id and not current_user.is_superuser:
@@ -94,10 +149,11 @@ async def create_conversation(
     await db.refresh(conv)
 
     if character.greeting:
+        formatted_content = resolve_formatted_greeting(character, auth_context)
         greeting_msg = Message(
             conversation_id=conv.id,
             sender="assistant",
-            content=character.greeting,
+            content=formatted_content,
             tokens_used=0,
             input_tokens=0,
             output_tokens=0,
@@ -118,13 +174,15 @@ async def create_conversation(
 @router.get("", response_model=List[ConversationResponse])
 async def list_conversations(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
-    """List all active conversations for the authenticated user."""
+    """List all active conversations for the authenticated user or guest."""
+    user_id_val = auth_context.guest_session.id if auth_context.is_guest else auth_context.user.id
+
     result = await db.execute(
         select(Conversation)
         .options(selectinload(Conversation.character))
-        .where(Conversation.user_id == current_user.id)
+        .where(Conversation.user_id == user_id_val)
         .order_by(Conversation.updated_at.desc())
     )
     return result.scalars().all()
@@ -134,13 +192,15 @@ async def list_conversations(
 async def get_conversation(
     conversation_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
     """Get conversation details by ID."""
+    user_id_val = auth_context.guest_session.id if auth_context.is_guest else auth_context.user.id
+
     result = await db.execute(
         select(Conversation)
         .options(selectinload(Conversation.character))
-        .where(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
+        .where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
     )
     conv = result.scalar_one_or_none()
     if not conv:
@@ -154,11 +214,13 @@ async def get_conversation(
 async def list_messages(
     conversation_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
     """Fetch message history for a conversation."""
+    user_id_val = auth_context.guest_session.id if auth_context.is_guest else auth_context.user.id
+
     result = await db.execute(
-        select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
+        select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
     )
     conv = result.scalar_one_or_none()
     if not conv:
@@ -272,29 +334,13 @@ async def send_message(
         await db.execute(
             select(User).where(User.id == current_user.id).with_for_update()
         )
-        await enforce_user_daily_quota(db, current_user, config)
-
-    user_msg = Message(
-        conversation_id=conv.id,
-        sender="user",
-        content=body.content.strip(),
-        idempotency_key=body.idempotency_key,
-        tokens_used=0,
-        input_tokens=0,
-        output_tokens=0,
-        model_used="user-input",
-        cost_usd=0.0,
-    )
-    db.add(user_msg)
-    await db.commit()
-
     # Route AI Provider and Model based on user tier (VIP Premium vs Free / Guest)
     if not auth_context.is_guest and auth_context.user.is_premium:
         provider = config.vip_user_provider or "gemini"
-        model_name = config.vip_user_model or "gemini-3.6-flash"
+        model_name = config.vip_user_model or "gemini-2.5-flash"
     else:
         provider = config.free_user_provider or "gemini"
-        model_name = config.free_user_model or "gemini-3.6-flash"
+        model_name = config.free_user_model or "gemini-2.5-flash"
 
     history_result = await db.execute(
         select(Message)
@@ -318,19 +364,44 @@ async def send_message(
     recent_messages = past_messages[-10:]
     message_history = [
         {"sender": m.sender, "content": m.content}
-        for m in recent_messages[:-1]
+        for m in recent_messages
     ]
 
-    ai_data = await generate_companion_ai_response(
-        provider=provider,
-        model_name=model_name,
-        system_prompt=conv.character.system_prompt,
-        character_name=conv.character.name,
-        message_history=message_history,
-        user_message=body.content.strip(),
-        memory_summary=conv.summary,
-        config=config,
+    try:
+        ai_data = await generate_companion_ai_response(
+            provider=provider,
+            model_name=model_name,
+            system_prompt=conv.character.system_prompt,
+            character_name=conv.character.name,
+            message_history=message_history,
+            user_message=body.content.strip(),
+            memory_summary=conv.summary,
+            config=config,
+        )
+    except Exception as ai_err:
+        err_str = str(ai_err)
+        if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="AI service rate limit reached. Please wait a few seconds and try again.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"AI service error: {err_str}",
+        )
+
+    user_msg = Message(
+        conversation_id=conv.id,
+        sender="user",
+        content=body.content.strip(),
+        idempotency_key=body.idempotency_key,
+        tokens_used=0,
+        input_tokens=0,
+        output_tokens=0,
+        model_used="user-input",
+        cost_usd=0.0,
     )
+    db.add(user_msg)
 
     assistant_msg = Message(
         conversation_id=conv.id,
@@ -343,7 +414,6 @@ async def send_message(
         cost_usd=ai_data["cost_usd"],
     )
     db.add(assistant_msg)
-    
     conv.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(assistant_msg)
@@ -546,11 +616,15 @@ async def send_message_stream(
 async def delete_conversation(
     conversation_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
-    """Delete a conversation and all its message history."""
+    """Reset a conversation: clear message history, memory summary, and restore initial character greeting."""
+    user_id_val = auth_context.guest_session.id if auth_context.is_guest else auth_context.user.id
+
     result = await db.execute(
-        select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
+        select(Conversation)
+        .options(selectinload(Conversation.character))
+        .where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
     )
     conv = result.scalar_one_or_none()
     if not conv:
@@ -558,6 +632,32 @@ async def delete_conversation(
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
         )
 
-    await db.delete(conv)
+    # 1. Delete all existing messages in this conversation
+    messages_res = await db.execute(
+        select(Message).where(Message.conversation_id == conv.id)
+    )
+    messages = messages_res.scalars().all()
+    for msg in messages:
+        await db.delete(msg)
+
+    # 2. Reset conversation summary memory
+    conv.summary = None
+    conv.updated_at = datetime.now(timezone.utc)
+
+    # 3. Re-insert initial character greeting message if defined
+    if conv.character and conv.character.greeting:
+        formatted_content = resolve_formatted_greeting(conv.character, auth_context)
+        greeting_msg = Message(
+            conversation_id=conv.id,
+            sender="assistant",
+            content=formatted_content,
+            tokens_used=0,
+            input_tokens=0,
+            output_tokens=0,
+            model_used="system-greeting",
+            cost_usd=0.0,
+        )
+        db.add(greeting_msg)
+
     await db.commit()
-    return {"message": "Conversation deleted successfully."}
+    return {"message": "Conversation reset successfully.", "conversation_id": str(conv.id)}

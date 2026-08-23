@@ -17,7 +17,7 @@ from app.models.conversation import Conversation
 from app.models.guest import GuestSession
 from app.models.message import Message
 from app.models.user import User
-from app.schemas.user import UnifiedUserProfileResponse, UserResponse
+from app.schemas.user import UnifiedUserProfileResponse, UserResponse, UserUpdate
 
 router = APIRouter()
 
@@ -60,6 +60,7 @@ async def get_current_user_profile(
             is_guest=False,
             email=current_user.email,
             full_name=current_user.full_name or current_user.email.split("@")[0],
+            avatar_url=current_user.avatar_url,
             is_verified=current_user.is_verified,
             is_premium=current_user.is_premium,
             is_superuser=current_user.is_superuser,
@@ -139,6 +140,51 @@ async def get_current_user_profile(
         guest_token=None,
         guest_session_id=None,
         is_converted_guest=False,
+    )
+
+
+@router.put("/me", response_model=UnifiedUserProfileResponse)
+async def update_current_user_profile(
+    user_in: UserUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+) -> Any:
+    """Update profile information (full_name, avatar_url) for authenticated user."""
+    if user_in.full_name is not None:
+        current_user.full_name = user_in.full_name.strip() if user_in.full_name else None
+    if user_in.avatar_url is not None:
+        current_user.avatar_url = user_in.avatar_url
+
+    db.add(current_user)
+    await db.commit()
+    await db.refresh(current_user)
+
+    config = await get_system_config(db)
+    quota_info = await get_user_daily_quota_status(db, current_user, config)
+    is_converted = current_user.signup_guest_session_id is not None
+
+    return UnifiedUserProfileResponse(
+        id=str(current_user.id),
+        is_guest=False,
+        email=current_user.email,
+        full_name=current_user.full_name or current_user.email.split("@")[0],
+        avatar_url=current_user.avatar_url,
+        is_verified=current_user.is_verified,
+        is_premium=current_user.is_premium,
+        is_superuser=current_user.is_superuser,
+        created_at=current_user.created_at,
+        messages_sent_today=quota_info["messages_sent_today"],
+        base_daily_limit=quota_info["base_daily_limit"],
+        bonus_messages_today=quota_info["bonus_messages_today"],
+        total_allowed_today=quota_info["total_allowed_today"],
+        remaining_messages_today=quota_info["remaining_messages_today"],
+        is_unlimited=quota_info["is_unlimited"],
+        estimated_ai_cost_today_usd=0.0,
+        rewarded_ads_enabled=quota_info["rewarded_ads_enabled"],
+        rewarded_ad_bonus_per_view=quota_info["rewarded_ad_bonus_per_view"],
+        guest_session_id=str(current_user.signup_guest_session_id) if current_user.signup_guest_session_id else None,
+        is_converted_guest=is_converted,
     )
 
 

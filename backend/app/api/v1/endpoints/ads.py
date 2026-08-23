@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user, get_db
+from app.api.deps import AuthContext, get_current_active_user, get_current_auth_context, get_db
 from app.core.quota import get_start_of_day_utc, get_user_daily_quota_status
 from app.models.config import AppConfig
 from app.models.daily_bonus import UserDailyBonus
@@ -15,12 +15,19 @@ router = APIRouter()
 @router.get("/quota-status")
 async def get_user_quota_status_endpoint(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
     """Get current user's daily AI message usage, limits, and rewarded ad bonus breakdown."""
     config_res = await db.execute(select(AppConfig).where(AppConfig.id == 1))
     config = config_res.scalar_one_or_none() or AppConfig()
-    return await get_user_daily_quota_status(db, current_user, config)
+    
+    # If guest user, return guest quota status
+    if auth_context.is_guest:
+        user_val = auth_context.guest_session
+    else:
+        user_val = auth_context.user
+
+    return await get_user_daily_quota_status(db, user_val, config)
 
 
 @router.post("/claim-reward")

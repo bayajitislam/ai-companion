@@ -42,6 +42,7 @@ export default function ConfigPage() {
   const [interstitialId, setInterstitialId] = useState("");
   const [rewardedId, setRewardedId] = useState("");
   const [maxFreeMsgs, setMaxFreeMsgs] = useState(50);
+  const [guestAiRepliesLimit, setGuestAiRepliesLimit] = useState(1);
   const [rewardedAdBonusMsgs, setRewardedAdBonusMsgs] = useState(5);
   const [rewardedAdsEnabled, setRewardedAdsEnabled] = useState(true);
   const [vipLimitsEnabled, setVipLimitsEnabled] = useState(false);
@@ -80,6 +81,7 @@ export default function ConfigPage() {
         setInterstitialId(data.ad_interstitial_unit_id || "");
         setRewardedId(data.ad_rewarded_unit_id || "");
         setMaxFreeMsgs(data.max_daily_free_messages);
+        setGuestAiRepliesLimit(data.guest_ai_replies_limit ?? 1);
         setRewardedAdBonusMsgs(data.rewarded_ad_bonus_messages ?? 5);
         setRewardedAdsEnabled(data.rewarded_ads_enabled ?? true);
         setVipLimitsEnabled(data.vip_limits_enabled ?? false);
@@ -118,7 +120,11 @@ export default function ConfigPage() {
     setSavingSection(sectionName);
     try {
       const res = await api.put("/admin/config", payload);
-      setConfig(res.data);
+      const data: AppConfig = res.data;
+      setConfig(data);
+      if (data.guest_ai_replies_limit !== undefined) {
+        setGuestAiRepliesLimit(data.guest_ai_replies_limit);
+      }
       setToast({ msg: `System Vault: ${sectionName} parameters committed successfully.`, type: "success" });
     } catch (err: any) {
       setToast({ msg: err.response?.data?.detail || `Failed to update ${sectionName}.`, type: "error" });
@@ -461,6 +467,7 @@ export default function ConfigPage() {
                     global_daily_ai_limit: Number(globalDailyLimit),
                     maintenance_mode: maintenanceMode,
                     max_daily_free_messages: Number(maxFreeMsgs),
+                    guest_ai_replies_limit: Number(guestAiRepliesLimit),
                     rewarded_ad_bonus_messages: Number(rewardedAdBonusMsgs),
                     rewarded_ads_enabled: rewardedAdsEnabled,
                     vip_limits_enabled: vipLimitsEnabled,
@@ -560,6 +567,17 @@ export default function ConfigPage() {
                 value={maxFreeMsgs}
                 onChange={(e) => setMaxFreeMsgs(Number(e.target.value))}
                 className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white font-mono text-sm font-bold focus:border-rose-500 outline-none"
+              />
+            </div>
+
+            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
+              <label className="block text-xs font-bold text-amber-400 uppercase tracking-wider font-mono">Guest Trial AI Message Limit</label>
+              <input
+                type="number"
+                min="0"
+                value={guestAiRepliesLimit}
+                onChange={(e) => setGuestAiRepliesLimit(Number(e.target.value))}
+                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-amber-400 font-mono text-sm font-bold focus:border-amber-500 outline-none"
               />
             </div>
 

@@ -64,12 +64,36 @@ async def check_global_ai_capacity(
 
 async def get_user_daily_quota_status(
     db: AsyncSession,
-    user: User,
+    user: Any,
     config: AppConfig,
 ) -> Dict[str, Any]:
-    """Calculate exact daily AI message usage, limits, and bonus allocation for a user."""
+    """Calculate exact daily AI message usage, limits, and bonus allocation for a user or guest session."""
     start_of_day = get_start_of_day_utc()
     today_date = start_of_day.date()
+
+    rewarded_ads_enabled = getattr(config, "rewarded_ads_enabled", True) if config else True
+    rewarded_ad_bonus_per_view = (getattr(config, "rewarded_ad_bonus_messages", 5) or 5) if config else 5
+
+    # Check if object is GuestSession
+    is_guest_session = not hasattr(user, "is_premium") or getattr(user, "guest_token_hash", None) is not None
+
+    if is_guest_session:
+        guest_limit = getattr(config, "guest_ai_replies_limit", 1) or 1
+        used_replies = getattr(user, "ai_replies_used", 0) or 0
+        remaining_guest = max(0, guest_limit - used_replies)
+
+        return {
+            "user_id": str(getattr(user, "id", "")),
+            "is_premium": False,
+            "is_unlimited": False,
+            "messages_sent_today": used_replies,
+            "base_daily_limit": guest_limit,
+            "bonus_messages_today": 0,
+            "total_allowed_today": guest_limit,
+            "remaining_messages_today": remaining_guest,
+            "rewarded_ads_enabled": False,
+            "rewarded_ad_bonus_per_view": rewarded_ad_bonus_per_view,
+        }
 
     # 1. Count user messages sent today
     message_count_res = await db.execute(
@@ -92,11 +116,8 @@ async def get_user_daily_quota_status(
     )
     bonus_messages = bonus_res.scalar() or 0
 
-    rewarded_ads_enabled = getattr(config, "rewarded_ads_enabled", True) if config else True
-    rewarded_ad_bonus_per_view = (getattr(config, "rewarded_ad_bonus_messages", 5) or 5) if config else 5
-
     # 3. Determine base quota limit
-    if user.is_premium:
+    if getattr(user, "is_premium", False):
         vip_limits_enabled = getattr(config, "vip_limits_enabled", False) if config else False
         if vip_limits_enabled:
             base_limit = (getattr(config, "vip_daily_ai_limit", 1000) or 1000) if config else 1000
@@ -113,7 +134,7 @@ async def get_user_daily_quota_status(
 
     return {
         "user_id": str(user.id),
-        "is_premium": user.is_premium,
+        "is_premium": getattr(user, "is_premium", False),
         "is_unlimited": is_unlimited,
         "messages_sent_today": daily_count,
         "base_daily_limit": base_limit if not is_unlimited else -1,

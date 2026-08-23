@@ -184,16 +184,7 @@ async def generate_companion_ai_response(
             except Exception:
                 pass
 
-            # Friendly user fallback response so user is never left hanging
-            busy_msg = f"I'm experiencing high server traffic right now! Please try again in a few seconds. (Ref: {character_name})"
-            return {
-                "content": busy_msg,
-                "input_tokens": 10,
-                "output_tokens": 20,
-                "tokens_used": 30,
-                "model_used": f"{model} (Server Busy)",
-                "cost_usd": 0.0,
-            }
+            raise e
 
     # 2. OPENAI / DEEPSEEK / OPENROUTER OPENAI-COMPATIBLE PROVIDER
     if provider in ["openai", "deepseek", "openrouter", "kimi"] and api_key and api_key != SECRET_MASK:
@@ -407,8 +398,7 @@ async def generate_companion_ai_response_stream(
             except Exception:
                 pass
 
-            yield f"I'm experiencing high server traffic right now! Please try again in a few seconds. (Ref: {character_name})"
-            return
+            raise e
 
     # PRODUCTION SAFETY CHECK: Prevent silent dev streaming fallbacks in production environment
     if settings.ENVIRONMENT.lower() in ["production", "prod"]:

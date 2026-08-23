@@ -90,6 +90,21 @@ async def create_guest_session(
     if existing_session:
         already_converted = existing_session.converted_user_id is not None
         
+        # Ensure a guest user record exists in users table to satisfy foreign keys
+        guest_user = await db.scalar(select(User).where(User.id == existing_session.id))
+        if not guest_user:
+            guest_user = User(
+                id=existing_session.id,
+                email=f"guest_{existing_session.id.hex[:12]}@lashara.guest",
+                hashed_password=f"guest_hash_{secrets.token_hex(16)}",
+                full_name="Stranger!",
+                is_active=True,
+                is_verified=False,
+                is_premium=False,
+                created_at=now,
+            )
+            db.add(guest_user)
+
         # Rotate/refresh token hash securely
         raw_guest_token = f"gst_{uuid.uuid4().hex}_{secrets.token_urlsafe(16)}"
         existing_session.guest_token_hash = hash_guest_token(raw_guest_token)
@@ -118,6 +133,7 @@ async def create_guest_session(
         )
 
     # Generate new guest session
+    new_guest_id = uuid.uuid4()
     raw_guest_token = f"gst_{uuid.uuid4().hex}_{secrets.token_urlsafe(16)}"
     token_hash = hash_guest_token(raw_guest_token)
 
@@ -130,7 +146,21 @@ async def create_guest_session(
         if not char_check.scalar_one_or_none():
             first_char_id = featured_char_id
 
+    # Provision matching User record for foreign key compatibility
+    guest_user = User(
+        id=new_guest_id,
+        email=f"guest_{new_guest_id.hex[:12]}@lashara.guest",
+        hashed_password=f"guest_hash_{secrets.token_hex(16)}",
+        full_name="Stranger!",
+        is_active=True,
+        is_verified=False,
+        is_premium=False,
+        created_at=now,
+    )
+    db.add(guest_user)
+
     guest_session = GuestSession(
+        id=new_guest_id,
         guest_token_hash=token_hash,
         device_uuid=device_uuid_val,
         ai_replies_used=0,

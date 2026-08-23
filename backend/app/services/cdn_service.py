@@ -4,6 +4,7 @@ import uuid
 from typing import Optional
 import cloudinary
 import cloudinary.uploader
+from app.core.config import settings
 from app.models.config import AppConfig
 
 logger = logging.getLogger("app.services.cdn_service")
@@ -26,13 +27,18 @@ def upload_media_to_cdn(
 
     unique_filename = f"media_{uuid.uuid4().hex[:12]}{ext}"
 
+    # Determine Cloudinary Credentials from AppConfig DB or .env Settings fallback
+    cloud_name = (config.cloudinary_cloud_name if config and config.cloudinary_cloud_name else settings.CLOUDINARY_CLOUD_NAME or "").strip()
+    api_key = (config.cloudinary_api_key if config and config.cloudinary_api_key else settings.CLOUDINARY_API_KEY or "").strip()
+    api_secret = (config.cloudinary_api_secret if config and config.cloudinary_api_secret else settings.CLOUDINARY_API_SECRET or "").strip()
+
     # 1. Cloudinary CDN Upload (if configured)
-    if config and config.cloudinary_cloud_name and config.cloudinary_api_key and config.cloudinary_api_secret:
+    if cloud_name and api_key and api_secret:
         try:
             cloudinary.config(
-                cloud_name=config.cloudinary_cloud_name.strip(),
-                api_key=config.cloudinary_api_key.strip(),
-                api_secret=config.cloudinary_api_secret.strip(),
+                cloud_name=cloud_name,
+                api_key=api_key,
+                api_secret=api_secret,
                 secure=True,
             )
 

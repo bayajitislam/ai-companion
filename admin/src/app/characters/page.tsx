@@ -245,17 +245,18 @@ export default function CharactersPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const tagsArray = personalityTagsInput
+      const tagsString = personalityTagsInput
         .split(",")
         .map((t) => t.trim())
-        .filter((t) => t.length > 0);
+        .filter((t) => t.length > 0)
+        .join(", ");
 
       const payload = {
         name, title, tagline, description,
         system_prompt: systemPrompt,
         greeting, category,
         relationship_status: relationshipStatus || null,
-        personality_tags: tagsArray,
+        personality_tags: tagsString || null,
         avatar_url: avatarUrl || null,
         banner_url: bannerUrl || null,
         is_public: true,
@@ -672,10 +673,16 @@ export default function CharactersPage() {
               </div>
 
               <div>
-                <label className="admin-label">Greeting Message</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="admin-label mb-0">Greeting Messages</label>
+                  <span className="text-[10px] text-pink-400 font-medium">Supports ||| or newlines & {'{user_name}'}</span>
+                </div>
                 <textarea value={greeting} onChange={(e) => setGreeting(e.target.value)}
-                  rows={2} placeholder="e.g. Hey cutie~ I was waiting just for you!"
+                  rows={3} placeholder="Option 1 (Use |||):&#10;Hey {user_name}! I was waiting for you 💕 ||| Hi {user_name}! Happy to talk with you today ✨&#10;&#10;Option 2 (Newlines):&#10;Hey {user_name}! I was waiting for you 💕&#10;Hi {user_name}! Happy to talk with you today ✨"
                   className="admin-input resize-none" />
+                <p className="text-[11px] text-zinc-400 mt-1">
+                  Tip: Separate multiple greetings using <code className="text-pink-300 font-mono">|||</code> or separate lines. Use <code className="text-pink-300 font-mono">{'{user_name}'}</code> to address the user by name!
+                </p>
               </div>
 
               <div>

@@ -58,6 +58,20 @@ class CharacterUpdate(BaseModel):
     is_featured: Optional[bool] = None
     is_active: Optional[bool] = None
 
+    @field_validator("personality_tags", mode="before")
+    @classmethod
+    def parse_personality_tags(cls, v):
+        if isinstance(v, str):
+            if not v.strip():
+                return []
+            try:
+                parsed = json.loads(v)
+                if isinstance(parsed, list):
+                    return [str(x) for x in parsed]
+            except Exception:
+                return [x.strip() for x in v.split(",") if x.strip()]
+        return v
+
 
 class CharacterResponse(CharacterBase):
     id: uuid.UUID

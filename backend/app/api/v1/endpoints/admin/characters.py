@@ -98,6 +98,8 @@ async def update_character_by_admin(
             )
 
     for field, value in update_data.items():
+        if field == "personality_tags" and isinstance(value, list):
+            value = ", ".join(value)
         setattr(character, field, value)
 
     await db.commit()

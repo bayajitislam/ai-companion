@@ -10,6 +10,7 @@ class AppConfigBase(BaseModel):
     ad_interstitial_unit_id: str = ""
     ad_rewarded_unit_id: str = ""
     max_daily_free_messages: int = 50
+    guest_ai_replies_limit: int = 1
     rewarded_ad_bonus_messages: int = 5
     rewarded_ads_enabled: bool = True
     vip_limits_enabled: bool = False
@@ -72,6 +73,7 @@ class AppConfigUpdate(BaseModel):
     ad_interstitial_unit_id: Optional[str] = None
     ad_rewarded_unit_id: Optional[str] = None
     max_daily_free_messages: Optional[int] = None
+    guest_ai_replies_limit: Optional[int] = None
     rewarded_ad_bonus_messages: Optional[int] = None
     rewarded_ads_enabled: Optional[bool] = None
     vip_limits_enabled: Optional[bool] = None

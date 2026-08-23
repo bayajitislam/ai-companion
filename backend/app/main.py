@@ -104,8 +104,11 @@ class UnifiedContentTypeMiddleware(BaseHTTPMiddleware):
     """Middleware that transparently converts multipart/form-data and application/x-www-form-urlencoded request bodies to JSON for Pydantic endpoints."""
     async def dispatch(self, request: Request, call_next):
         content_type = request.headers.get("content-type", "")
-        if request.method in ("POST", "PUT", "PATCH") and (
-            "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type
+        # Exclude file upload routes (e.g. /uploads) so Starlette preserves raw UploadFile objects for FastAPI
+        if (
+            request.method in ("POST", "PUT", "PATCH")
+            and not request.url.path.startswith(f"{settings.API_V1_STR}/uploads")
+            and ("multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type)
         ):
             try:
                 form_data = await request.form()

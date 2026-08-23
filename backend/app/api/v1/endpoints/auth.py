@@ -35,6 +35,7 @@ from app.schemas.user import (
     UserLogin,
     UserRegisterResponse,
     UserResponse,
+    UserUpdate,
 )
 from app.services.email import send_otp_email
 
@@ -224,6 +225,38 @@ async def login(
             detail="User account is inactive.",
         )
 
+    # Convert guest session on login if guest_token is provided or in request body
+    guest_token_val = body.guest_token if body else None
+    if not guest_token_val:
+        try:
+            json_data = await request.json()
+            guest_token_val = json_data.get("guest_token")
+        except Exception:
+            pass
+
+    if guest_token_val:
+        from app.api.v1.endpoints.guest import hash_guest_token
+        from app.models.guest import AnalyticsEvent, GuestSession
+        token_hash = hash_guest_token(guest_token_val)
+        sess_res = await db.execute(
+            select(GuestSession).where(GuestSession.guest_token_hash == token_hash)
+        )
+        guest_session = sess_res.scalar_one_or_none()
+        if guest_session and not guest_session.converted_user_id:
+            now = datetime.now(timezone.utc)
+            guest_session.converted_user_id = user.id
+            guest_session.converted_at = now
+            if not user.signup_guest_session_id:
+                user.signup_guest_session_id = guest_session.id
+            analytics_ev = AnalyticsEvent(
+                event_name="guest_converted_to_registered_user",
+                guest_session_id=guest_session.id,
+                user_id=user.id,
+                created_at=now,
+            )
+            db.add(analytics_ev)
+            await db.commit()
+
     access_token = create_access_token(subject=user.id)
     refresh_token = create_refresh_token(subject=user.id)
     return {
@@ -330,6 +363,7 @@ async def google_login(
     email = google_user["email"].strip().lower()
     google_id = google_user.get("sub")
     full_name = google_user.get("name")
+    picture_url = google_user.get("picture")
 
     # Locate guest session if guest_token is provided
     signup_guest_session_id = None
@@ -359,6 +393,7 @@ async def google_login(
             email=email,
             hashed_password=get_password_hash(random_pwd),
             full_name=full_name,
+            avatar_url=picture_url,
             google_id=google_id,
             is_verified=True,
             is_superuser=is_initial_superuser,
@@ -370,6 +405,8 @@ async def google_login(
     else:
         if not user.google_id:
             user.google_id = google_id
+        if picture_url and not user.avatar_url:
+            user.avatar_url = picture_url
         user.is_verified = True
         if is_initial_superuser:
             user.is_superuser = True
@@ -427,6 +464,24 @@ async def get_current_user_profile(
     user = ctx.user
     user.role_tier = ctx.role_tier
     return user
+
+
+@router.put("/me", response_model=UserResponse)
+async def update_current_user_profile(
+    user_in: UserUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+) -> Any:
+    """Update profile information (full_name, avatar_url) for authenticated user."""
+    if user_in.full_name is not None:
+        current_user.full_name = user_in.full_name.strip() if user_in.full_name else None
+    if user_in.avatar_url is not None:
+        current_user.avatar_url = user_in.avatar_url
+
+    db.add(current_user)
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
 
 
 @router.post("/request-otp")

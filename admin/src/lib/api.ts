@@ -38,6 +38,7 @@ export interface AppConfig {
   ad_interstitial_unit_id: string;
   ad_rewarded_unit_id: string;
   max_daily_free_messages: number;
+  guest_ai_replies_limit?: number;
   rewarded_ad_bonus_messages?: number;
   rewarded_ads_enabled?: boolean;
   vip_limits_enabled?: boolean;

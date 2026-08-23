@@ -185,8 +185,7 @@ async def create_character(
     if not current_user.is_superuser and access_level == "GUEST_ALLOWED":
         access_level = "FREE"
 
-    import json
-    tags_str = json.dumps(char_in.personality_tags) if char_in.personality_tags is not None else None
+    tags_str = ", ".join(char_in.personality_tags) if isinstance(char_in.personality_tags, list) else char_in.personality_tags
 
     db_char = Character(
         name=char_in.name,
