@@ -12,13 +12,54 @@ from app.api.deps import (
 )
 from app.core.character_access import CharacterAccessPolicy
 from app.models.character import Character
+from app.models.favorite import UserFavorite
 from app.models.user import User
 from app.schemas.character import CharacterCreate, CharacterResponse, CharacterUpdate
 
 router = APIRouter()
 
 
-from app.models.favorite import UserFavorite
+from sqlalchemy import func
+
+
+@router.get("/categories", response_model=List[str])
+async def list_character_categories(
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """Get all distinct categories that currently have active public characters."""
+    query = (
+        select(Character.category)
+        .where(
+            Character.is_active == True,  # noqa: E712
+            Character.is_public == True,  # noqa: E712
+        )
+        .distinct()
+    )
+    result = await db.execute(query)
+    categories = [cat for cat in result.scalars().all() if cat]
+
+    # Prepend 'All'
+    response_categories = ["All"]
+
+    # Check if there are popular characters (e.g. active characters with conversations or featured)
+    from app.models.conversation import Conversation
+    pop_query = (
+        select(func.count(Conversation.id))
+        .join(Character, Character.id == Conversation.character_id)
+        .where(Character.is_active == True, Character.is_public == True)  # noqa: E712
+    )
+    pop_count_res = await db.execute(pop_query)
+    total_convs = pop_count_res.scalar() or 0
+
+    # Include 'Popular' category if there are featured characters or conversations
+    if total_convs > 0 or len(categories) > 0:
+        response_categories.append("Popular")
+
+    for cat in sorted(categories):
+        if cat != "Popular" and cat not in response_categories:
+            response_categories.append(cat)
+
+    return response_categories
 
 
 @router.get("/favorites", response_model=List[CharacterResponse])
@@ -50,6 +91,7 @@ async def list_user_favorites(
 
 @router.get("", response_model=List[CharacterResponse])
 async def list_characters(
+    category: Optional[str] = Query(None, description="Filter characters by category name or 'Popular'"),
     creator_only: bool = Query(False, description="Filter only characters created by current user"),
     db: AsyncSession = Depends(get_db),
     ctx: Optional[Any] = Depends(get_optional_current_auth_context),
@@ -61,13 +103,10 @@ async def list_characters(
     is_guest = ctx.is_guest if ctx else True
 
     if is_guest:
-        # Guests can only see Featured or GUEST_ALLOWED characters
+        # Guests can view all active public characters (non-featured ones will have locked=True via access policy)
         query = query.where(
             Character.is_active == True,  # noqa: E712
-            or_(
-                Character.is_featured == True,  # noqa: E712
-                Character.access_level == "GUEST_ALLOWED",
-            )
+            Character.is_public == True,  # noqa: E712
         )
     elif creator_only:
         if not current_user:
@@ -84,7 +123,27 @@ async def list_characters(
         else:
             query = query.where(Character.is_public == True)  # noqa: E712
 
-    query = query.order_by(Character.created_at.desc())
+    if category and category.strip() and category != "All":
+        if category.lower() == "popular":
+            # Sort popular characters by featured status and conversation usage count
+            from app.models.conversation import Conversation
+            conv_counts = (
+                select(
+                    Conversation.character_id,
+                    func.count(Conversation.id).label("conv_count")
+                )
+                .group_by(Conversation.character_id)
+                .subquery()
+            )
+            query = query.outerjoin(conv_counts, Character.id == conv_counts.c.character_id).order_by(
+                Character.is_featured.desc(),
+                func.coalesce(conv_counts.c.conv_count, 0).desc(),
+                Character.created_at.desc(),
+            )
+        else:
+            query = query.where(Character.category == category).order_by(Character.created_at.desc())
+    else:
+        query = query.order_by(Character.created_at.desc())
     result = await db.execute(query)
     characters = result.scalars().all()
 

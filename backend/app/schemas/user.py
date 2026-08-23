@@ -41,6 +41,7 @@ class UserResponse(UserBase):
     is_superuser: bool
     is_verified: bool
     is_premium: bool = False
+    is_guest: bool = False
     premium_until: Optional[datetime] = None
     role_tier: str = "regular"
     google_id: Optional[str] = None

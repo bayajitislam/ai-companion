@@ -414,12 +414,13 @@ async def get_current_user_profile(
     if ctx.is_guest and ctx.guest_session:
         return UserResponse(
             id=ctx.guest_session.id,
-            email="guest@lashara.local",
-            full_name="Guest User",
+            email="guest@lashara.com",
+            full_name="Stranger!",
             is_active=True,
             is_superuser=False,
             is_verified=False,
             is_premium=False,
+            is_guest=True,
             role_tier="guest",
             created_at=ctx.guest_session.created_at,
         )

@@ -71,17 +71,13 @@ async def get_current_auth_context(
         try:
             guest_id = uuid.UUID(token_data.sub)
         except ValueError:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid guest ID format",
-            )
-        result = await db.execute(select(GuestSession).where(GuestSession.id == guest_id))
-        guest_session = result.scalar_one_or_none()
-        if not guest_session:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Guest session expired or not found. Please initialize a new guest session.",
-            )
+            guest_id = None
+
+        guest_session = None
+        if guest_id:
+            result = await db.execute(select(GuestSession).where(GuestSession.id == guest_id))
+            guest_session = result.scalar_one_or_none()
+
         return AuthContext(
             is_guest=True,
             guest_session=guest_session,

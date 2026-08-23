@@ -14,7 +14,7 @@ async def test_unified_me_endpoint_anonymous_fallback(client: AsyncClient):
     data = res.json()
     assert data["is_guest"] is True
     assert data["email"] is None
-    assert data["full_name"] == "Guest User"
+    assert data["full_name"] == "Stranger!"
     assert data["is_premium"] is False
     assert data["remaining_messages_today"] >= 0
 
