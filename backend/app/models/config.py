@@ -53,7 +53,7 @@ class AppConfig(Base):
         Boolean, default=False, nullable=False
     )
     vip_daily_ai_limit: Mapped[int] = mapped_column(
-        Integer, default=1000, nullable=False
+        Integer, default=500, nullable=False
     )
     maintenance_mode: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
@@ -88,11 +88,11 @@ class AppConfig(Base):
 
     # Free Tier AI Router
     free_user_provider: Mapped[str] = mapped_column(String(50), default="gemini", nullable=False)
-    free_user_model: Mapped[str] = mapped_column(String(100), default="gemini-3.6-flash", nullable=False)
+    free_user_model: Mapped[str] = mapped_column(String(100), default="gemini-3.1-flash-lite", nullable=False)
 
     # VIP Premium Tier AI Router
     vip_user_provider: Mapped[str] = mapped_column(String(50), default="gemini", nullable=False)
-    vip_user_model: Mapped[str] = mapped_column(String(100), default="gemini-3.6-flash", nullable=False)
+    vip_user_model: Mapped[str] = mapped_column(String(100), default="gemini-3.1-flash-lite", nullable=False)
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False

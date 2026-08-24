@@ -8,7 +8,9 @@ from google.genai import types
 
 from app.core.config import settings
 from app.core.conversation_policy import (
+    MAX_AI_CONTEXT_TOKENS,
     MAX_OUTPUT_TOKENS_FREE,
+    MAX_OUTPUT_TOKENS_PER_GENERATION,
     SYSTEM_CONVERSATIONAL_POLICY,
 )
 from app.models.config import AppConfig
@@ -25,44 +27,159 @@ SYSTEM_SAFETY_PREAMBLE = (
 )
 
 # Pricing Table (Per 1 Million Tokens in USD)
-MODEL_PRICING: Dict[str, Dict[str, float]] = {
-    "gemini-3.5-flash": {"input_per_m": 0.35, "output_per_m": 1.05},
-    "gemini-2.5-flash": {"input_per_m": 0.35, "output_per_m": 1.05},
-    "gemini-flash-latest": {"input_per_m": 0.35, "output_per_m": 1.05},
-    "gemini-2.5-pro": {"input_per_m": 1.25, "output_per_m": 5.00},
-    "gpt-4o-mini": {"input_per_m": 0.15, "output_per_m": 0.60},
-    "gpt-4o": {"input_per_m": 2.50, "output_per_m": 10.00},
-    "deepseek-chat": {"input_per_m": 0.27, "output_per_m": 1.10},
-    "deepseek-reasoner": {"input_per_m": 0.55, "output_per_m": 2.19},
-    "moonshot-v1-8k": {"input_per_m": 0.20, "output_per_m": 0.80},
+MODEL_PRICING: Dict[str, Dict[str, Any]] = {
+    "gemini-3.1-flash-lite": {
+        "provider": "gemini",
+        "input_per_m": 0.25,
+        "output_per_m": 1.50,
+        "input_price_per_1m_tokens": 0.25,
+        "output_price_per_1m_tokens": 1.50,
+        "active": True,
+    },
+    "gemini-3.5-flash": {
+        "provider": "gemini",
+        "input_per_m": 0.35,
+        "output_per_m": 1.05,
+        "input_price_per_1m_tokens": 0.35,
+        "output_price_per_1m_tokens": 1.05,
+        "active": True,
+    },
+    "gemini-3.6-flash": {
+        "provider": "gemini",
+        "input_per_m": 0.35,
+        "output_per_m": 1.05,
+        "input_price_per_1m_tokens": 0.35,
+        "output_price_per_1m_tokens": 1.05,
+        "active": True,
+    },
+    "gemini-2.5-flash": {
+        "provider": "gemini",
+        "input_per_m": 0.35,
+        "output_per_m": 1.05,
+        "input_price_per_1m_tokens": 0.35,
+        "output_price_per_1m_tokens": 1.05,
+        "active": True,
+    },
+    "gemini-1.5-flash": {
+        "provider": "gemini",
+        "input_per_m": 0.35,
+        "output_per_m": 1.05,
+        "input_price_per_1m_tokens": 0.35,
+        "output_price_per_1m_tokens": 1.05,
+        "active": True,
+    },
+    "gemini-flash-latest": {
+        "provider": "gemini",
+        "input_per_m": 0.35,
+        "output_per_m": 1.05,
+        "input_price_per_1m_tokens": 0.35,
+        "output_price_per_1m_tokens": 1.05,
+        "active": True,
+    },
+    "gemini-2.5-pro": {
+        "provider": "gemini",
+        "input_per_m": 1.25,
+        "output_per_m": 5.00,
+        "input_price_per_1m_tokens": 1.25,
+        "output_price_per_1m_tokens": 5.00,
+        "active": True,
+    },
+    "gpt-4o-mini": {
+        "provider": "openai",
+        "input_per_m": 0.15,
+        "output_per_m": 0.60,
+        "input_price_per_1m_tokens": 0.15,
+        "output_price_per_1m_tokens": 0.60,
+        "active": True,
+    },
+    "gpt-4o": {
+        "provider": "openai",
+        "input_per_m": 2.50,
+        "output_per_m": 10.00,
+        "input_price_per_1m_tokens": 2.50,
+        "output_price_per_1m_tokens": 10.00,
+        "active": True,
+    },
+    "deepseek-chat": {
+        "provider": "deepseek",
+        "input_per_m": 0.14,
+        "output_per_m": 0.28,
+        "input_price_per_1m_tokens": 0.14,
+        "output_price_per_1m_tokens": 0.28,
+        "active": True,
+    },
+    "deepseek-reasoner": {
+        "provider": "deepseek",
+        "input_per_m": 0.55,
+        "output_per_m": 2.19,
+        "input_price_per_1m_tokens": 0.55,
+        "output_price_per_1m_tokens": 2.19,
+        "active": True,
+    },
+    "moonshot-v1-8k": {
+        "provider": "moonshot",
+        "input_per_m": 0.20,
+        "output_per_m": 0.80,
+        "input_price_per_1m_tokens": 0.20,
+        "output_price_per_1m_tokens": 0.80,
+        "active": True,
+    },
 }
 
 
 GEMINI_MODEL_ALIASES: Dict[str, str] = {
-    "gemini-1.5-flash": "gemini-3.6-flash",
-    "gemini-1.5-flash-latest": "gemini-3.6-flash",
-    "gemini-2.0-flash": "gemini-3.6-flash",
-    "gemini-2.5-flash": "gemini-3.6-flash",
-    "gemini-1.0-pro": "gemini-3.6-flash",
-    "gemini-2.5-pro": "gemini-3.7-flash",
+    "gemini-1.5-flash": "gemini-3.1-flash-lite",
+    "gemini-1.5-flash-latest": "gemini-3.1-flash-lite",
+    "gemini-2.0-flash": "gemini-3.1-flash-lite",
+    "gemini-2.5-flash": "gemini-3.1-flash-lite",
+    "gemini-3.5-flash": "gemini-3.1-flash-lite",
+    "gemini-3.6-flash": "gemini-3.1-flash-lite",
+    "gemini-1.0-pro": "gemini-3.1-flash-lite",
+    "gemini-2.5-pro": "gemini-3.1-flash-lite",
 }
 
 
 def normalize_gemini_model(model_name: str) -> str:
     """Normalize deprecated or legacy Gemini model names to active working identifiers."""
     if not model_name or not isinstance(model_name, str):
-        return "gemini-3.6-flash"
+        return "gemini-3.1-flash-lite"
     clean_name = model_name.strip().lower()
-    return GEMINI_MODEL_ALIASES.get(clean_name, clean_name or "gemini-3.6-flash")
+    return GEMINI_MODEL_ALIASES.get(clean_name, clean_name or "gemini-3.1-flash-lite")
+
+
+def calculate_ai_cost_details(model_name: str, input_tokens: int, output_tokens: int) -> Dict[str, Any]:
+    """Calculate exact USD cost and return pricing snapshot metadata for a given AI model."""
+    if not model_name or not isinstance(model_name, str):
+        logger.error("Invalid model name passed to cost calculation.")
+        raise ValueError("Model name must be a non-empty string.")
+
+    input_tokens = max(0, int(input_tokens or 0))
+    output_tokens = max(0, int(output_tokens or 0))
+
+    # Strip environment decoration like ' (Dev)' for pricing lookup
+    model_key = model_name.lower().split(" (dev)")[0].strip()
+    pricing = MODEL_PRICING.get(model_key)
+    if not pricing or not pricing.get("active", True):
+        logger.error(f"Unknown or inactive AI model '{model_name}' encountered in cost calculation without configured pricing.")
+        raise ValueError(f"Unknown or unpriced AI model '{model_name}'. Cost calculation failed.")
+
+    in_price = pricing["input_per_m"]
+    out_price = pricing["output_per_m"]
+    input_cost = (input_tokens / 1_000_000) * in_price
+    output_cost = (output_tokens / 1_000_000) * out_price
+    cost = round(input_cost + output_cost, 8)
+
+    return {
+        "cost_usd": cost,
+        "input_price_per_1m": in_price,
+        "output_price_per_1m": out_price,
+    }
 
 
 def calculate_ai_cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
     """Calculate exact USD cost for input and output tokens for a given AI model."""
-    model_key = model_name.lower()
-    pricing = MODEL_PRICING.get(model_key, {"input_per_m": 0.35, "output_per_m": 1.05})
-    input_cost = (input_tokens / 1_000_000) * pricing["input_per_m"]
-    output_cost = (output_tokens / 1_000_000) * pricing["output_per_m"]
-    return round(input_cost + output_cost, 6)
+    details = calculate_ai_cost_details(model_name, input_tokens, output_tokens)
+    return details["cost_usd"]
 
 
 async def generate_companion_ai_response(
@@ -79,7 +196,8 @@ async def generate_companion_ai_response(
     """Generate companion response using selected Provider (Gemini, OpenAI, DeepSeek, OpenRouter)."""
     provider = (provider or "gemini").lower()
     model = normalize_gemini_model(model_name)
-    max_tokens_val = max_output_tokens or MAX_OUTPUT_TOKENS_FREE
+    requested_max = max_output_tokens or MAX_OUTPUT_TOKENS_FREE
+    max_tokens_val = min(requested_max, MAX_OUTPUT_TOKENS_PER_GENERATION)
 
     instruction = (
         f"{SYSTEM_SAFETY_PREAMBLE}"
@@ -105,9 +223,15 @@ async def generate_companion_ai_response(
             api_key = config.openrouter_api_key or ""
 
     # If key is empty or is the SECRET_MASK ("••••••••••••"), fall back to environment settings!
-    if not api_key or api_key == SECRET_MASK or api_key.startswith("YOUR_GEMINI"):
+    if not api_key or api_key == SECRET_MASK or api_key.startswith("YOUR_"):
         if provider == "gemini":
             api_key = settings.GEMINI_API_KEY.strip() if settings.GEMINI_API_KEY else ""
+        elif provider == "openai":
+            api_key = settings.OPENAI_API_KEY.strip() if settings.OPENAI_API_KEY else ""
+        elif provider == "deepseek":
+            api_key = settings.DEEPSEEK_API_KEY.strip() if settings.DEEPSEEK_API_KEY else ""
+        elif provider in ["openrouter", "kimi"]:
+            api_key = settings.OPENROUTER_API_KEY.strip() if settings.OPENROUTER_API_KEY else ""
 
     # 1. GOOGLE GEMINI PROVIDER
     if provider == "gemini" and api_key and api_key != SECRET_MASK and not api_key.startswith("YOUR_GEMINI"):
@@ -126,7 +250,7 @@ async def generate_companion_ai_response(
                 max_output_tokens=max_tokens_val,
             )
 
-            candidate_models = [model, "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+            candidate_models = [model, "gemini-3.1-flash-lite", "gemini-flash-latest"]
             # Deduplicate preserving order
             target_models = list(dict.fromkeys(candidate_models))
 
@@ -157,34 +281,53 @@ async def generate_companion_ai_response(
 
             in_tokens = 0
             out_tokens = 0
+            usage_src = "provider"
             if response.usage_metadata:
-                in_tokens = response.usage_metadata.prompt_token_count or 0
-                out_tokens = response.usage_metadata.candidates_token_count or 0
+                in_tokens = max(0, response.usage_metadata.prompt_token_count or 0)
+                out_tokens = max(0, response.usage_metadata.candidates_token_count or 0)
+                usage_src = "provider"
+            else:
+                in_tokens = max(0, (len(user_message) + len(instruction)) // 4)
+                out_tokens = max(0, len(response.text) // 4)
+                usage_src = "estimated"
 
-            cost = calculate_ai_cost(used_model, in_tokens, out_tokens)
+            cost_details = calculate_ai_cost_details(used_model, in_tokens, out_tokens)
 
             return {
+                "provider": provider,
                 "content": response.text.strip(),
                 "input_tokens": in_tokens,
                 "output_tokens": out_tokens,
                 "tokens_used": in_tokens + out_tokens,
                 "model_used": used_model,
-                "cost_usd": cost,
+                "usage_source": usage_src,
+                "estimated_cost_usd": cost_details["cost_usd"],
+                "cost_usd": cost_details["cost_usd"],
+                "input_price_per_1m": cost_details["input_price_per_1m"],
+                "output_price_per_1m": cost_details["output_price_per_1m"],
+                "status": "success",
             }
         except Exception as e:
             logger.exception(f"Gemini AI API Call Failed: {e}.")
             if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) or getattr(settings, "ENVIRONMENT", "").lower() not in ["production", "prod"]:
                 dev_content = f"[{model.upper()}] I'm {character_name}! I heard: '{user_message}'. That's really fascinating!"
-                in_tokens = (len(user_message) + len(instruction)) // 4
-                out_tokens = len(dev_content) // 4
-                cost = calculate_ai_cost(model, in_tokens, out_tokens)
+                in_tokens = max(0, (len(user_message) + len(instruction)) // 4)
+                out_tokens = max(0, len(dev_content) // 4)
+                dev_model = f"{model} (Dev)"
+                cost_details = calculate_ai_cost_details(model, in_tokens, out_tokens)
                 return {
+                    "provider": provider,
                     "content": dev_content,
                     "input_tokens": in_tokens,
                     "output_tokens": out_tokens,
                     "tokens_used": in_tokens + out_tokens,
-                    "model_used": f"{model} (Dev)",
-                    "cost_usd": cost,
+                    "model_used": dev_model,
+                    "usage_source": "estimated",
+                    "estimated_cost_usd": cost_details["cost_usd"],
+                    "cost_usd": cost_details["cost_usd"],
+                    "input_price_per_1m": cost_details["input_price_per_1m"],
+                    "output_price_per_1m": cost_details["output_price_per_1m"],
+                    "status": "success",
                 }
             # Log error in DB & send admin email alert
             try:
@@ -250,12 +393,15 @@ async def generate_companion_ai_response(
                     cost = calculate_ai_cost(model, in_tokens, out_tokens)
 
                     return {
+                        "provider": provider,
                         "content": content.strip(),
                         "input_tokens": in_tokens,
                         "output_tokens": out_tokens,
                         "tokens_used": in_tokens + out_tokens,
                         "model_used": model,
+                        "estimated_cost_usd": cost,
                         "cost_usd": cost,
+                        "status": "success",
                     }
         except Exception as e:
             logger.exception(f"OpenAI/DeepSeek API Call Failed: {e}. Falling back to dev responder.")
@@ -284,12 +430,15 @@ async def generate_companion_ai_response(
     cost = calculate_ai_cost(model, in_tokens, out_tokens)
 
     return {
+        "provider": provider,
         "content": dev_content,
         "input_tokens": in_tokens,
         "output_tokens": out_tokens,
         "tokens_used": in_tokens + out_tokens,
         "model_used": f"{model} (Dev)",
+        "estimated_cost_usd": cost,
         "cost_usd": cost,
+        "status": "success",
     }
 
 
@@ -303,11 +452,26 @@ async def generate_companion_ai_response_stream(
     memory_summary: Optional[str] = None,
     config: Optional[AppConfig] = None,
     max_output_tokens: Optional[int] = None,
+    usage_out: Optional[Dict[str, Any]] = None,
 ) -> AsyncGenerator[str, None]:
     """Yield AI companion response chunks token-by-token using Gemini or OpenAI/DeepSeek API."""
     provider = (provider or "gemini").lower()
     model = normalize_gemini_model(model_name)
-    max_tokens_val = max_output_tokens or MAX_OUTPUT_TOKENS_FREE
+    requested_max = max_output_tokens or MAX_OUTPUT_TOKENS_FREE
+    max_tokens_val = min(requested_max, MAX_OUTPUT_TOKENS_PER_GENERATION)
+
+    if usage_out is not None:
+        usage_out.clear()
+        usage_out.update({
+            "provider": provider,
+            "model": model,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "estimated_cost_usd": 0.0,
+            "cost_usd": 0.0,
+            "status": "failed",
+        })
 
     instruction = (
         f"{SYSTEM_SAFETY_PREAMBLE}"
@@ -351,15 +515,18 @@ async def generate_companion_ai_response_stream(
                 max_output_tokens=max_tokens_val,
             )
 
-            candidate_models = [model, "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+            candidate_models = [model, "gemini-3.1-flash-lite", "gemini-flash-latest"]
             target_models = list(dict.fromkeys(candidate_models))
 
             stream_success = False
             last_err = None
+            accumulated_chunks: List[str] = []
+            final_in_tokens = 0
+            final_out_tokens = 0
+            used_model = model
 
             for m in target_models:
                 try:
-                    # True incremental streaming: Producer thread pushes chunks to Queue in real-time
                     loop = asyncio.get_running_loop()
                     queue: asyncio.Queue = asyncio.Queue()
                     END_SENTINEL = object()
@@ -379,8 +546,9 @@ async def generate_companion_ai_response_stream(
                                 config=gen_config,
                             )
                             for chunk in stream:
-                                if chunk.text:
-                                    _safe_put(chunk.text)
+                                usage_meta = getattr(chunk, "usage_metadata", None)
+                                text_val = chunk.text or ""
+                                _safe_put({"text": text_val, "usage": usage_meta})
                         except Exception as exc:
                             _safe_put(exc)
                         finally:
@@ -391,6 +559,8 @@ async def generate_companion_ai_response_stream(
                     t.start()
 
                     model_yielded = False
+                    used_model = m
+
                     while True:
                         item = await queue.get()
                         if item is END_SENTINEL:
@@ -401,11 +571,54 @@ async def generate_companion_ai_response_stream(
                             else:
                                 logger.warning(f"Gemini stream interrupted: {item}")
                                 break
-                        model_yielded = True
-                        stream_success = True
-                        yield item
+
+                        text_chunk = item.get("text", "")
+                        usage_meta = item.get("usage")
+                        if usage_meta:
+                            p_tok = getattr(usage_meta, "prompt_token_count", None)
+                            c_tok = getattr(usage_meta, "candidates_token_count", None)
+                            if p_tok:
+                                final_in_tokens = p_tok
+                            if c_tok:
+                                final_out_tokens = c_tok
+
+                        if text_chunk:
+                            accumulated_chunks.append(text_chunk)
+                            model_yielded = True
+                            stream_success = True
+                            yield text_chunk
 
                     if stream_success:
+                        full_streamed_text = "".join(accumulated_chunks)
+                        usage_src = "provider"
+                        if final_in_tokens == 0:
+                            final_in_tokens = max(0, (len(user_message) + len(instruction)) // 4)
+                            usage_src = "estimated"
+                        else:
+                            final_in_tokens = max(0, final_in_tokens)
+
+                        if final_out_tokens == 0:
+                            final_out_tokens = max(0, len(full_streamed_text) // 4)
+                            if usage_src != "estimated":
+                                usage_src = "estimated"
+                        else:
+                            final_out_tokens = max(0, final_out_tokens)
+
+                        cost_details = calculate_ai_cost_details(used_model, final_in_tokens, final_out_tokens)
+                        if usage_out is not None:
+                            usage_out.update({
+                                "provider": provider,
+                                "model": used_model,
+                                "input_tokens": final_in_tokens,
+                                "output_tokens": final_out_tokens,
+                                "total_tokens": final_in_tokens + final_out_tokens,
+                                "usage_source": usage_src,
+                                "estimated_cost_usd": cost_details["cost_usd"],
+                                "cost_usd": cost_details["cost_usd"],
+                                "input_price_per_1m": cost_details["input_price_per_1m"],
+                                "output_price_per_1m": cost_details["output_price_per_1m"],
+                                "status": "success",
+                            })
                         return
                 except Exception as err:
                     last_err = err
@@ -418,9 +631,31 @@ async def generate_companion_ai_response_stream(
                 raise last_err or Exception("All Gemini streaming fallbacks failed.")
         except Exception as e:
             logger.exception(f"Gemini Streaming Failed: {e}.")
+            if usage_out is not None:
+                usage_out["status"] = "failed"
+
             if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) or getattr(settings, "ENVIRONMENT", "").lower() not in ["production", "prod"]:
-                yield f"[{model.upper()}] Streamed response to {user_message}"
+                dev_chunk = f"[{model.upper()}] Streamed response to {user_message}"
+                in_tok = max(0, (len(user_message) + len(instruction)) // 4)
+                out_tok = max(0, len(dev_chunk) // 4)
+                cost_details = calculate_ai_cost_details(model, in_tok, out_tok)
+                if usage_out is not None:
+                    usage_out.update({
+                        "provider": provider,
+                        "model": f"{model} (Dev)",
+                        "input_tokens": in_tok,
+                        "output_tokens": out_tok,
+                        "total_tokens": in_tok + out_tok,
+                        "usage_source": "estimated",
+                        "estimated_cost_usd": cost_details["cost_usd"],
+                        "cost_usd": cost_details["cost_usd"],
+                        "input_price_per_1m": cost_details["input_price_per_1m"],
+                        "output_price_per_1m": cost_details["output_price_per_1m"],
+                        "status": "success",
+                    })
+                yield dev_chunk
                 return
+
             # Log error in DB & send admin email alert
             try:
                 from app.db.session import AsyncSessionLocal
@@ -450,6 +685,8 @@ async def generate_companion_ai_response_stream(
 
     # PRODUCTION SAFETY CHECK: Prevent silent dev streaming fallbacks in production environment
     if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+        if usage_out is not None:
+            usage_out["status"] = "failed"
         raise RuntimeError("AI Provider streaming API call failed or credentials missing in production environment.")
 
     # Local Dev Stream Simulator Fallback (Available only in non-production environments)
@@ -461,6 +698,22 @@ async def generate_companion_ai_response_stream(
         "That's really fascinating! ",
         "Tell me more about what you're thinking.",
     ]
+
+    full_dev_resp = "".join(dev_words)
+    in_tok = (len(user_message) + len(instruction)) // 4
+    out_tok = len(full_dev_resp) // 4
+    cost = calculate_ai_cost(model, in_tok, out_tok)
+    if usage_out is not None:
+        usage_out.update({
+            "provider": provider,
+            "model": f"{model} (Dev)",
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "total_tokens": in_tok + out_tok,
+            "estimated_cost_usd": cost,
+            "cost_usd": cost,
+            "status": "success",
+        })
 
     for word in dev_words:
         await asyncio.sleep(0.05)
@@ -481,7 +734,7 @@ async def summarize_companion_memory(
         raise RuntimeError("AI generation is disabled by system administrator.")
 
     prov = (provider or (config.free_user_provider if config else "gemini")).lower()
-    mdl = model_name or (config.free_user_model if config else "gemini-3.5-flash")
+    mdl = model_name or (config.free_user_model if config else "gemini-3.1-flash-lite")
 
     formatted_dialog = "\n".join(
         [f"{m['sender'].upper()}: {m['content']}" for m in messages_to_summarize]

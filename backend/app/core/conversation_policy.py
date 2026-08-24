@@ -7,13 +7,14 @@ from typing import Any, Dict, Optional
 from app.models.config import AppConfig
 
 # Default System-wide Constants
-MAX_USER_MESSAGE_CHARS: int = 10000
+MAX_USER_MESSAGE_CHARS: int = 4000
 RECENT_MESSAGES_LIMIT: int = 20
 MAX_SUMMARY_TOKENS: int = 500
+MAX_AI_CONTEXT_TOKENS: int = 12000
 
 # Daily Message Limits
 FREE_DAILY_MESSAGES: int = 50
-VIP_DAILY_MESSAGES: int = 1000
+VIP_DAILY_MESSAGES: int = 500
 
 # Rewarded Ad Bonuses
 REWARDED_MESSAGES_PER_GRANT: int = 5
@@ -23,6 +24,7 @@ MAX_DAILY_REWARDED_MESSAGES: int = REWARDED_MESSAGES_PER_GRANT * MAX_REWARDED_GR
 # Response Token Caps
 MAX_OUTPUT_TOKENS_FREE: int = 250
 MAX_OUTPUT_TOKENS_VIP: int = 400
+MAX_OUTPUT_TOKENS_PER_GENERATION: int = 800
 
 # Conversational Style Preamble
 SYSTEM_CONVERSATIONAL_POLICY: str = (

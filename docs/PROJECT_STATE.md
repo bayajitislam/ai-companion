@@ -33,7 +33,7 @@
 | **Audit Logging & Telemetry** | `VERIFIED & PASSING` | [`backend/app/services/audit_service.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/audit_service.py), [`backend/app/services/telemetry.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/telemetry.py) |
 | **Account Deletion & Grace Period** | `VERIFIED & PASSING` | `DELETE /api/v1/me` with 30-day grace period schedule |
 | **Flutter Mobile App (`lashara/`)** | `VERIFIED & CLEAN` | [`lashara/lib/main.dart`](file:///C:/Users/realb/OneDrive/Documents/lashara/lib/main.dart), [`lashara/lib/config/routes/app_routes.dart`](file:///C:/Users/realb/OneDrive/Documents/lashara/lib/config/routes/app_routes.dart) |
-| **Admin Control Vault (`admin/`)** | `VERIFIED & CLEAN` | [`admin/src/app/page.tsx`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/admin/src/app/page.tsx), [`admin/src/app/config/page.tsx`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/admin/src/app/config/page.tsx) |
+| **Database Safety, Backup & Disaster Recovery** | `VERIFIED & PASSING` | Alembic migration chain head `028_add_generation_accounting_fields`. Verified backup export ([`scripts/backup_db.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/scripts/backup_db.py)) and restore test ([`scripts/verify_backup.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/scripts/verify_backup.py)). Connection pool pre-ping enabled (`pool_size=10`, `max_overflow=20`, `pool_recycle=300`). RPO = 24h, RTO = 4–24h. |
 
 ---
 
@@ -41,10 +41,11 @@
 
 ### Backend (`backend/`)
 - **FastAPI Version**: 0.110+
-- **Database Migrations**: Alembic Revisions `001` through `027` (Latest: `027_add_deletion_requested_at_and_click_tracking.py`).
+- **Database Migrations**: Alembic Revisions `001` through `028` (Latest Head: `028_add_generation_accounting_fields.py`).
 - **Models**: `User`, `Character`, `Conversation`, `Message`, `GuestSession`, `PaymentTransaction`, `AppConfig`, `AuditLog`, `BannedIP`, `SystemErrorLog`, `AnalyticsEvent`, `NotificationCampaign`, `UserFavorite`, `Report`, `UserDailyBonus`.
 - **API Endpoints**: 14 Router modules (`/health`, `/auth`, `/guest`, `/me`, `/characters`, `/conversations`, `/config`, `/reports`, `/admin`, `/uploads`, `/ads`, `/payments`, `/ws`, `/notifications`).
-- **Test Suite**: 239 Pytests, 100% passing across auth security, payment trust boundaries, AI conversation limits & cost controls, IP defense, FCM campaigns, and production reliability.
+- **AI Model, Quotas & DB Safeguards**: Model `gemini-3.1-flash-lite`. Daily quotas (**Free** = 50/day, **VIP** = 500/day). Rewarded bonus (**+5/grant**, **15 max/day**). Token caps (**Input**: 4,000 chars, **Output**: 800 max, **Context**: 12,000 max). Connection pool pre-ping enabled (`pool_size=10`, `max_overflow=20`). Automated DB backup & restore verification suite.
+- **Test Suite**: 248 Pytests, 100% passing across AI provider & cost architecture, auth security, payment trust boundaries, AI conversation limits, IP defense, FCM campaigns, and production reliability.
 
 ### Admin Panel (`admin/`)
 - **Admin Status**: `VERIFIED & CLEAN` — Next.js 15 App Router dashboard with live Moderation Approval Queue (`/admin/characters/pending`), 1-click Approve/Reject with email notification, Rejection template modal with custom notes, Popularity Analytics ranking table (`/admin/characters/popularity`) with soft-delete metric retention, live telemetry auto-refresh, CSV billing exporter, and kill-switch.

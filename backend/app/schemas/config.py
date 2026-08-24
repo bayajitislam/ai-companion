@@ -14,8 +14,8 @@ class AppConfigBase(BaseModel):
     guest_avatar_url: Optional[str] = None
     rewarded_ad_bonus_messages: int = 5
     rewarded_ads_enabled: bool = True
-    vip_limits_enabled: bool = False
-    vip_daily_ai_limit: int = 1000
+    vip_limits_enabled: bool = True
+    vip_daily_ai_limit: int = 500
     maintenance_mode: bool = False
     ai_generation_enabled: bool = True
 
@@ -30,9 +30,9 @@ class AppConfigBase(BaseModel):
 
     # Model Routing
     free_user_provider: str = "gemini"
-    free_user_model: str = "gemini-3.6-flash"
+    free_user_model: str = "gemini-3.1-flash-lite"
     vip_user_provider: str = "gemini"
-    vip_user_model: str = "gemini-3.6-flash"
+    vip_user_model: str = "gemini-3.1-flash-lite"
 
     updated_at: datetime
 

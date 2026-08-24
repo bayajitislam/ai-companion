@@ -64,6 +64,14 @@ async def claim_rewarded_ad_bonus(
             headers={"X-Error-Code": "REWARDED_ADS_DISABLED"},
         )
 
+    # 0. VIP & Guest Policy Enforcement
+    if current_user.is_premium:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="VIP subscription users already enjoy 500 daily generations and an ad-free experience. Rewarded bonus ads are not applicable.",
+            headers={"X-Error-Code": "VIP_REWARD_NOT_NEEDED"},
+        )
+
     # 1. Anti-Replay / Duplicate Claim Protection
     if payload and payload.external_reward_id:
         reward_id_clean = payload.external_reward_id.strip()

@@ -30,12 +30,20 @@ class Message(Base):
     # Client Message Idempotency Key (for mobile retry protection)
     idempotency_key: Mapped[Optional[str]] = mapped_column(String(255), index=True, nullable=True)
 
-    # Granular AI Token & Cost Analytics
+    # Server-Side Generation Correlation ID
+    generation_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), index=True, nullable=True)
+
+    # Granular AI Token, Provider & Cost Analytics
     tokens_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    provider: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     model_used: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    usage_source: Mapped[Optional[str]] = mapped_column(String(50), default="provider", nullable=True)  # "provider", "estimated"
+    generation_status: Mapped[Optional[str]] = mapped_column(String(50), default="success", nullable=True)  # "success", "failed", "partial"
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    input_price_per_1m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    output_price_per_1m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False

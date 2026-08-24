@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Tuple
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -22,6 +22,10 @@ from app.models.user import User
 def get_start_of_day_utc() -> datetime:
     now = datetime.now(timezone.utc)
     return datetime(now.year, now.month, now.day, tzinfo=timezone.utc)
+
+
+def get_next_reset_utc() -> datetime:
+    return get_start_of_day_utc() + timedelta(days=1)
 
 
 async def check_global_ai_capacity(
@@ -62,7 +66,8 @@ async def check_global_ai_capacity(
 
     total_today = msg_count + guest_count
 
-    if total_today >= config.global_daily_ai_limit:
+    global_limit = getattr(config, "global_daily_ai_limit", 100000) or 100000
+    if total_today >= global_limit:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Global daily AI capacity limit reached across the platform. Please try again tomorrow.",
@@ -77,6 +82,7 @@ async def get_user_daily_quota_status(
 ) -> Dict[str, Any]:
     """Calculate exact daily AI message usage, limits, and bonus allocation for a user or guest session."""
     start_of_day = get_start_of_day_utc()
+    next_reset = get_next_reset_utc()
     today_date = start_of_day.date()
 
     rewarded_ads_enabled = getattr(config, "rewarded_ads_enabled", True) if config else True
@@ -100,6 +106,7 @@ async def get_user_daily_quota_status(
             "bonus_messages_today": 0,
             "total_allowed_today": guest_limit,
             "remaining_messages_today": remaining_guest,
+            "reset_at": next_reset.isoformat(),
             "rewarded_ads_enabled": False,
             "rewarded_ad_bonus_per_view": rewarded_ad_bonus_per_view,
             "rewarded_grants_used": 0,
@@ -108,18 +115,52 @@ async def get_user_daily_quota_status(
         }
 
     user_id_val = user.id if hasattr(user, "id") else user
+
+    # 1. Server-Authoritative Entitlement Expiration Validation
+    now_utc = datetime.now(timezone.utc)
+    is_premium = getattr(user, "is_premium", False)
+    premium_until = getattr(user, "premium_until", None)
+
+    if is_premium and premium_until is not None:
+        if premium_until.tzinfo is None:
+            premium_until = premium_until.replace(tzinfo=timezone.utc)
+        if now_utc > premium_until:
+            is_premium = False
+            user.is_premium = False
+            user.premium_until = None
+            db.add(user)
+            try:
+                await db.commit()
+            except Exception:
+                pass
+
+    # 2. Count distinct successful/accepted AI generations today
     message_count_res = await db.execute(
-        select(func.count(Message.id))
+        select(func.count(func.distinct(Message.generation_id)))
         .join(Conversation, Message.conversation_id == Conversation.id)
         .where(
             Conversation.user_id == user_id_val,
             Message.sender == "user",
+            Message.generation_id.isnot(None),
             Message.created_at >= start_of_day,
         )
     )
     daily_count = message_count_res.scalar() or 0
 
-    # 2. Query today's rewarded ad bonus messages
+    # Fallback to general user message count if generation_id was omitted on historical records
+    if daily_count == 0:
+        fallback_res = await db.execute(
+            select(func.count(Message.id))
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .where(
+                Conversation.user_id == user_id_val,
+                Message.sender == "user",
+                Message.created_at >= start_of_day,
+            )
+        )
+        daily_count = fallback_res.scalar() or 0
+
+    # 3. Query today's rewarded ad bonus messages
     bonus_res = await db.execute(
         select(UserDailyBonus.bonus_messages).where(
             UserDailyBonus.user_id == user.id,
@@ -130,35 +171,23 @@ async def get_user_daily_quota_status(
     grants_used = bonus_messages // rewarded_ad_bonus_per_view if rewarded_ad_bonus_per_view > 0 else 0
     grants_remaining = max(0, MAX_REWARDED_GRANTS_PER_DAY - grants_used)
 
-    # 3. Determine base quota limit and tier policy
-    is_premium = getattr(user, "is_premium", False)
+    # 4. Determine base quota limit and tier policy (FREE: 50/day, VIP: 500/day)
     policy = ConversationUsagePolicy.get_tier_policy(is_premium, config)
-
-    if is_premium:
-        vip_limits_enabled = getattr(config, "vip_limits_enabled", True) if config else True
-        if vip_limits_enabled:
-            base_limit = policy["daily_message_limit"]
-            is_unlimited = False
-        else:
-            base_limit = 999999999
-            is_unlimited = True
-    else:
-        base_limit = policy["daily_message_limit"]
-        is_unlimited = False
-
-    total_allowed = base_limit + bonus_messages if not is_unlimited else 999999999
-    remaining = max(0, total_allowed - daily_count) if not is_unlimited else 999999999
+    base_limit = policy["daily_message_limit"]
+    total_allowed = base_limit + bonus_messages
+    remaining = max(0, total_allowed - daily_count)
 
     return {
         "tier": policy["tier"],
         "user_id": str(user.id),
         "is_premium": is_premium,
-        "is_unlimited": is_unlimited,
+        "is_unlimited": False,
         "messages_sent_today": daily_count,
-        "base_daily_limit": base_limit if not is_unlimited else -1,
+        "base_daily_limit": base_limit,
         "bonus_messages_today": bonus_messages,
-        "total_allowed_today": total_allowed if not is_unlimited else -1,
-        "remaining_messages_today": remaining if not is_unlimited else -1,
+        "total_allowed_today": total_allowed,
+        "remaining_messages_today": remaining,
+        "reset_at": next_reset.isoformat(),
         "rewarded_ads_enabled": rewarded_ads_enabled,
         "rewarded_ad_bonus_per_view": rewarded_ad_bonus_per_view,
         "rewarded_grants_used": grants_used,
@@ -172,32 +201,34 @@ async def enforce_user_daily_quota(
     user: User,
     config: AppConfig,
 ) -> None:
-    """Enforce daily AI message quota. Raises HTTP 402 if user reached their allowed quota for today."""
+    """Enforce daily AI message quota. Raises HTTP 402 with structured information if user reached allowed quota."""
     status_info = await get_user_daily_quota_status(db, user, config)
-
-    if status_info["is_unlimited"]:
-        return
 
     messages_sent = status_info["messages_sent_today"]
     total_allowed = status_info["total_allowed_today"]
 
     if messages_sent >= total_allowed:
+        tier = status_info["tier"]
+        reset_at = status_info["reset_at"]
         if user.is_premium:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=f"VIP Daily AI message limit reached ({messages_sent}/{total_allowed}). Please check back tomorrow for your renewed VIP allowance.",
-                headers={"X-Error-Code": "DAILY_MESSAGE_LIMIT_REACHED"},
-            )
+            msg_detail = f"VIP Daily AI generation limit reached ({messages_sent}/{total_allowed}). Please check back tomorrow for your renewed VIP allowance (500 generations/day)."
         else:
             bonus_amount = config.rewarded_ad_bonus_messages if config and hasattr(config, 'rewarded_ad_bonus_messages') else REWARDED_MESSAGES_PER_GRANT
             grants_left = status_info.get("rewarded_grants_remaining", 0)
             if grants_left > 0:
-                msg_detail = f"Daily free AI message limit reached ({messages_sent}/{total_allowed}). Watch a short ad for +{bonus_amount} extra messages or upgrade to VIP for 1,000 messages/day."
+                msg_detail = f"Daily free AI generation limit reached ({messages_sent}/{total_allowed}). Watch a short ad for +{bonus_amount} extra generations or upgrade to VIP for 500 generations/day."
             else:
-                msg_detail = f"Daily free AI message limit reached ({messages_sent}/{total_allowed}). You have used all rewarded ad bonuses for today. Come back tomorrow or upgrade to VIP."
+                msg_detail = f"Daily free AI generation limit reached ({messages_sent}/{total_allowed}). You have used all rewarded ad bonuses for today. Come back tomorrow or upgrade to VIP."
 
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=msg_detail,
-                headers={"X-Error-Code": "DAILY_MESSAGE_LIMIT_REACHED"},
-            )
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=msg_detail,
+            headers={
+                "X-Error-Code": "DAILY_AI_QUOTA_EXCEEDED",
+                "X-Quota-Tier": tier,
+                "X-Quota-Limit": str(total_allowed),
+                "X-Quota-Used": str(messages_sent),
+                "X-Quota-Remaining": "0",
+                "X-Quota-Reset-At": reset_at,
+            },
+        )

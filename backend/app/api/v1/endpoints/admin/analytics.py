@@ -50,7 +50,7 @@ async def get_system_analytics(
 
     breakdown = [
         {
-            "model_name": row.model_used or "gemini-2.5-flash",
+            "model_name": row.model_used or "gemini-3.1-flash-lite",
             "input_tokens": row.in_tokens or 0,
             "output_tokens": row.out_tokens or 0,
             "total_tokens": row.tot_tokens or 0,
@@ -330,4 +330,147 @@ async def get_character_distribution(
         })
 
     return result
+
+
+@router.get("/ai-cost-stats")
+async def get_admin_ai_cost_stats(
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Read-only admin observability endpoint for daily AI cost, token usage, and tier breakdowns."""
+    now_utc = datetime.now(timezone.utc)
+    start_of_day = datetime(now_utc.year, now_utc.month, now_utc.day, tzinfo=timezone.utc)
+
+    # Today's assistant message stats
+    stmt_today = select(
+        func.count(Message.id).label("total_generations"),
+        func.coalesce(func.sum(Message.input_tokens), 0).label("total_input_tokens"),
+        func.coalesce(func.sum(Message.output_tokens), 0).label("total_output_tokens"),
+        func.coalesce(func.sum(Message.cost_usd), 0.0).label("total_cost_usd"),
+    ).where(Message.sender == "assistant", Message.created_at >= start_of_day)
+
+    row = (await db.execute(stmt_today)).one()
+
+    tot_gens = row.total_generations or 0
+    tot_in = row.total_input_tokens or 0
+    tot_out = row.total_output_tokens or 0
+    tot_cost = round(float(row.total_cost_usd or 0.0), 8)
+    avg_cost = round(tot_cost / tot_gens, 8) if tot_gens > 0 else 0.0
+
+    # Tier breakdowns
+    # VIP vs Free vs Guest join
+    vip_stmt = select(
+        func.count(Message.id).label("generations"),
+        func.coalesce(func.sum(Message.input_tokens), 0).label("input_tokens"),
+        func.coalesce(func.sum(Message.output_tokens), 0).label("output_tokens"),
+        func.coalesce(func.sum(Message.cost_usd), 0.0).label("cost_usd"),
+    ).join(Conversation, Message.conversation_id == Conversation.id).join(User, Conversation.user_id == User.id).where(
+        Message.sender == "assistant",
+        Message.created_at >= start_of_day,
+        User.is_premium == True,  # noqa: E712
+    )
+    vip_row = (await db.execute(vip_stmt)).one()
+
+    free_stmt = select(
+        func.count(Message.id).label("generations"),
+        func.coalesce(func.sum(Message.input_tokens), 0).label("input_tokens"),
+        func.coalesce(func.sum(Message.output_tokens), 0).label("output_tokens"),
+        func.coalesce(func.sum(Message.cost_usd), 0.0).label("cost_usd"),
+    ).join(Conversation, Message.conversation_id == Conversation.id).join(User, Conversation.user_id == User.id).where(
+        Message.sender == "assistant",
+        Message.created_at >= start_of_day,
+        User.is_premium == False,  # noqa: E712
+    )
+    free_row = (await db.execute(free_stmt)).one()
+
+    guest_stmt = select(
+        func.count(Message.id).label("generations"),
+        func.coalesce(func.sum(Message.input_tokens), 0).label("input_tokens"),
+        func.coalesce(func.sum(Message.output_tokens), 0).label("output_tokens"),
+        func.coalesce(func.sum(Message.cost_usd), 0.0).label("cost_usd"),
+    ).join(Conversation, Message.conversation_id == Conversation.id).where(
+        Message.sender == "assistant",
+        Message.created_at >= start_of_day,
+        Conversation.user_id == None,  # noqa: E711
+    )
+    guest_row = (await db.execute(guest_stmt)).one()
+
+    def fmt_tier(r):
+        g = r.generations or 0
+        c = round(float(r.cost_usd or 0.0), 8)
+        return {
+            "generations": g,
+            "input_tokens": r.input_tokens or 0,
+            "output_tokens": r.output_tokens or 0,
+            "cost_usd": c,
+            "avg_cost_per_generation_usd": round(c / g, 8) if g > 0 else 0.0,
+        }
+
+    return {
+        "date_utc": start_of_day.strftime("%Y-%m-%d"),
+        "total_generations": tot_gens,
+        "total_input_tokens": tot_in,
+        "total_output_tokens": tot_out,
+        "total_cost_usd": tot_cost,
+        "avg_cost_per_generation_usd": avg_cost,
+        "tiers": {
+            "vip": fmt_tier(vip_row),
+            "free": fmt_tier(free_row),
+            "guest": fmt_tier(guest_row),
+        },
+    }
+
+
+@router.get("/ai-cost-top-users")
+async def get_admin_ai_cost_top_users(
+    period: str = Query("today", description="Time period: today, 7d, or 30d"),
+    limit: int = Query(20, ge=1, le=100, description="Max result count 1..100"),
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Read-only admin endpoint returning top AI cost users sorted by spend."""
+    now_utc = datetime.now(timezone.utc)
+    if period == "7d":
+        start_time = now_utc - timedelta(days=7)
+    elif period == "30d":
+        start_time = now_utc - timedelta(days=30)
+    else:
+        start_time = datetime(now_utc.year, now_utc.month, now_utc.day, tzinfo=timezone.utc)
+
+    stmt = (
+        select(
+            User.id.label("user_id"),
+            User.email.label("email"),
+            User.is_premium.label("is_premium"),
+            func.count(Message.id).label("generations"),
+            func.coalesce(func.sum(Message.input_tokens), 0).label("input_tokens"),
+            func.coalesce(func.sum(Message.output_tokens), 0).label("output_tokens"),
+            func.coalesce(func.sum(Message.cost_usd), 0.0).label("cost_usd"),
+        )
+        .join(Conversation, Conversation.user_id == User.id)
+        .join(Message, Message.conversation_id == Conversation.id)
+        .where(Message.sender == "assistant", Message.created_at >= start_time)
+        .group_by(User.id, User.email, User.is_premium)
+        .order_by(func.sum(Message.cost_usd).desc())
+        .limit(limit)
+    )
+
+    rows = (await db.execute(stmt)).all()
+    results = []
+    for r in rows:
+        gens = r.generations or 0
+        cost = round(float(r.cost_usd or 0.0), 8)
+        results.append({
+            "user_id": str(r.user_id),
+            "email": r.email,
+            "tier": "VIP" if r.is_premium else "FREE",
+            "generations": gens,
+            "input_tokens": r.input_tokens or 0,
+            "output_tokens": r.output_tokens or 0,
+            "total_tokens": (r.input_tokens or 0) + (r.output_tokens or 0),
+            "cost_usd": cost,
+            "avg_cost_per_generation_usd": round(cost / gens, 8) if gens > 0 else 0.0,
+        })
+
+    return results
 

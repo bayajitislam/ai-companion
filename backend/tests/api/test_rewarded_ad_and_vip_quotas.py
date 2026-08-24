@@ -67,7 +67,7 @@ async def test_rewarded_ad_claim_and_quota_extension(
 async def test_vip_user_quota_limits(
     client: AsyncClient, db_session: AsyncSession
 ):
-    """Verify VIP user behavior when vip_limits_enabled is toggled."""
+    """Verify VIP user daily limit behavior (500/day)."""
     vip_user = User(
         email="vip_quota_user@example.com",
         hashed_password="hashed_pwd",
@@ -81,26 +81,26 @@ async def test_vip_user_quota_limits(
 
     token = create_access_token(str(vip_user.id))
 
-    # By default, VIP limits are disabled (is_unlimited is True)
+    # VIP daily limit is 500/day (is_unlimited is False)
     res_status1 = await client.get(
         "/api/v1/ads/quota-status",
         headers={"Authorization": f"Bearer {token}"},
     )
     assert res_status1.status_code == 200
     data1 = res_status1.json()
-    assert data1["is_unlimited"] is True
+    assert data1["is_unlimited"] is False
+    assert data1["base_daily_limit"] == 500
 
-    # Enable VIP limits with cap of 100
+    # Custom VIP limit override to 100
     config_res = await db_session.execute(select(AppConfig).where(AppConfig.id == 1))
     config = config_res.scalar_one_or_none()
     if not config:
         config = AppConfig(id=1)
         db_session.add(config)
-    config.vip_limits_enabled = True
     config.vip_daily_ai_limit = 100
     await db_session.commit()
 
-    # Now VIP limits are active -> base_daily_limit is 100
+    # Now VIP limits reflect 100
     res_status2 = await client.get(
         "/api/v1/ads/quota-status",
         headers={"Authorization": f"Bearer {token}"},
@@ -111,6 +111,6 @@ async def test_vip_user_quota_limits(
     assert data2["base_daily_limit"] == 100
 
     # Reset config & Cleanup
-    config.vip_limits_enabled = False
+    config.vip_daily_ai_limit = 500
     await db_session.delete(vip_user)
     await db_session.commit()
