@@ -33,7 +33,7 @@ async def test_revenuecat_webhook_initial_purchase_upgrades_user(
             "id": "evt_rc_123456",
             "type": "INITIAL_PURCHASE",
             "app_user_id": str(user.id),
-            "product_id": "vip_monthly_subscription",
+            "product_id": "vip_monthly",
             "transaction_id": "tx_gplay_98765",
             "expiration_at_ms": future_exp_ms,
             "environment": "PRODUCTION",
@@ -197,7 +197,7 @@ async def test_direct_sync_and_subscription_status(
     assert status_res1.json()["is_premium"] is False
     assert status_res1.json()["role_tier"] == "regular"
 
-    # 2. Sync purchase directly
+    # 2. Direct sync claim without webhook is rejected with 400 (Server Trust Boundary)
     sync_res = await client.post(
         "/api/v1/payments/sync",
         headers=headers,
@@ -206,15 +206,7 @@ async def test_direct_sync_and_subscription_status(
             "transaction_id": "rc_direct_tx_1001",
         },
     )
-    assert sync_res.status_code == 200
-    assert sync_res.json()["is_premium"] is True
-    assert sync_res.json()["role_tier"] == "premium"
-
-    # 3. Check updated subscription status
-    status_res2 = await client.get("/api/v1/payments/subscription-status", headers=headers)
-    assert status_res2.status_code == 200
-    assert status_res2.json()["is_premium"] is True
-    assert status_res2.json()["role_tier"] == "premium"
+    assert sync_res.status_code == 400
 
 
 @pytest.mark.asyncio

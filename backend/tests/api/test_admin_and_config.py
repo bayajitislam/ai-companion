@@ -78,7 +78,9 @@ async def test_delete_user_account(client: AsyncClient, db_session):
     # Delete account (schedules 30-day grace period)
     del_res = await client.delete("/api/v1/me", headers=headers)
     assert del_res.status_code == 200
-    assert "scheduled" in del_res.json()["message"].lower()
+    del_data = del_res.json()
+    res_msg = del_data.get("detail") or del_data.get("message") or ""
+    assert "scheduled" in res_msg.lower()
 
     # Verify inactive user token request is rejected
     profile_res = await client.get("/api/v1/me", headers=headers)

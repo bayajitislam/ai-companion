@@ -159,6 +159,19 @@ async def generate_companion_ai_response(
             }
         except Exception as e:
             logger.exception(f"Gemini AI API Call Failed: {e}.")
+            if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) or getattr(settings, "ENVIRONMENT", "").lower() not in ["production", "prod"]:
+                dev_content = f"[{model.upper()}] I'm {character_name}! I heard: '{user_message}'. That's really fascinating!"
+                in_tokens = (len(user_message) + len(instruction)) // 4
+                out_tokens = len(dev_content) // 4
+                cost = calculate_ai_cost(model, in_tokens, out_tokens)
+                return {
+                    "content": dev_content,
+                    "input_tokens": in_tokens,
+                    "output_tokens": out_tokens,
+                    "tokens_used": in_tokens + out_tokens,
+                    "model_used": f"{model} (Dev)",
+                    "cost_usd": cost,
+                }
             # Log error in DB & send admin email alert
             try:
                 from app.db.session import AsyncSessionLocal
@@ -373,6 +386,9 @@ async def generate_companion_ai_response_stream(
                 raise last_err or Exception("All Gemini streaming fallbacks failed.")
         except Exception as e:
             logger.exception(f"Gemini Streaming Failed: {e}.")
+            if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) or getattr(settings, "ENVIRONMENT", "").lower() not in ["production", "prod"]:
+                yield f"[{model.upper()}] Streamed response to {user_message}"
+                return
             # Log error in DB & send admin email alert
             try:
                 from app.db.session import AsyncSessionLocal

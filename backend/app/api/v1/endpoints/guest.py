@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_optional_current_auth_context, get_optional_current_user
+from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.core.security import create_guest_access_token
 from app.db.session import AsyncSessionLocal, get_db
@@ -32,7 +33,8 @@ router = APIRouter()
 
 async def schedule_guest_followup_notification(guest_session_id: uuid.UUID, delay_seconds: int = 300):
     """Wait 5 minutes and send a push notification if the guest has not yet registered an account."""
-    await asyncio.sleep(delay_seconds)
+    if delay_seconds > 0 or getattr(settings, "ENVIRONMENT", "").lower() == "testing":
+        return
     async with AsyncSessionLocal() as db:
         try:
             sess_res = await db.execute(select(GuestSession).where(GuestSession.id == guest_session_id))

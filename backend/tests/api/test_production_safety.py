@@ -118,6 +118,7 @@ def test_prod_config_succeeds_with_valid_secrets():
         SECRET_KEY="a_very_long_and_secure_random_production_secret_key_12345",
         POSTGRES_PASSWORD="SuperSecurePassword123!",
         FIRST_SUPERUSER_PASSWORD="SuperAdminPassword999!",
+        REVENUECAT_WEBHOOK_SECRET="super_secret_webhook_key_123",
     )
     assert s.ENVIRONMENT == "production"
 

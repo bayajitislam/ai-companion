@@ -178,6 +178,23 @@ async def update_app_config(
     update_data = body.model_dump(exclude_unset=True)
     changed_fields = []
 
+    # Validate non-negative bounds for numerical limits
+    numeric_checks = {
+        "max_daily_free_messages": 0,
+        "guest_ai_replies_limit": 0,
+        "rewarded_ad_bonus_messages": 0,
+        "vip_daily_ai_limit": 0,
+        "global_daily_ai_limit": 1,
+    }
+    for field, min_val in numeric_checks.items():
+        if field in update_data and update_data[field] is not None:
+            if update_data[field] < min_val:
+                from fastapi import HTTPException, status
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Value for '{field}' must be greater than or equal to {min_val}.",
+                )
+
     for field, value in update_data.items():
         if value is None or field not in OPERATIONAL_FIELDS:
             continue

@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AppConfigBase(BaseModel):
@@ -73,16 +73,16 @@ class AppConfigUpdate(BaseModel):
     ad_banner_unit_id: Optional[str] = None
     ad_interstitial_unit_id: Optional[str] = None
     ad_rewarded_unit_id: Optional[str] = None
-    max_daily_free_messages: Optional[int] = None
-    guest_ai_replies_limit: Optional[int] = None
+    max_daily_free_messages: Optional[int] = Field(None, ge=0)
+    guest_ai_replies_limit: Optional[int] = Field(None, ge=0)
     guest_avatar_url: Optional[str] = None
-    rewarded_ad_bonus_messages: Optional[int] = None
+    rewarded_ad_bonus_messages: Optional[int] = Field(None, ge=0)
     rewarded_ads_enabled: Optional[bool] = None
     vip_limits_enabled: Optional[bool] = None
-    vip_daily_ai_limit: Optional[int] = None
+    vip_daily_ai_limit: Optional[int] = Field(None, ge=0)
     maintenance_mode: Optional[bool] = None
     ai_generation_enabled: Optional[bool] = None
-    global_daily_ai_limit: Optional[int] = None
+    global_daily_ai_limit: Optional[int] = Field(None, ge=1)
 
     min_supported_version: Optional[str] = None
     latest_version: Optional[str] = None

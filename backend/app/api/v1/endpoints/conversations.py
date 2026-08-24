@@ -15,6 +15,7 @@ from app.core.quota import check_global_ai_capacity, enforce_user_daily_quota
 from app.models.character import Character
 from app.models.config import AppConfig
 from app.models.conversation import Conversation
+from app.models.guest import GuestSession
 from app.models.message import Message
 from app.models.user import User
 from app.schemas.chat import (
@@ -318,9 +319,26 @@ async def send_message(
             if existing_assistant_msg:
                 return existing_assistant_msg
 
-    # 3. Quota Check (Guest vs Free User vs VIP User)
+    # 3. Quota Check & Atomic Reservation (Guest vs Free User vs VIP User)
+    user_msg_reserved = False
+    user_msg = Message(
+        conversation_id=conv.id,
+        sender="user",
+        content=body.content.strip(),
+        idempotency_key=body.idempotency_key,
+        tokens_used=0,
+        input_tokens=0,
+        output_tokens=0,
+        model_used="user-input",
+        cost_usd=0.0,
+    )
+
     if auth_context.is_guest:
-        guest_sess = auth_context.guest_session
+        # Atomic lock on GuestSession row to prevent concurrent request quota bypass
+        sess_res = await db.execute(
+            select(GuestSession).where(GuestSession.id == auth_context.guest_session.id).with_for_update()
+        )
+        guest_sess = sess_res.scalar_one_or_none() or auth_context.guest_session
         guest_limit = config.guest_ai_replies_limit if config else 1
         if guest_sess.ai_replies_used >= guest_limit:
             raise HTTPException(
@@ -329,12 +347,26 @@ async def send_message(
                 headers={"X-Error-Code": "GUEST_QUOTA_EXCEEDED"},
             )
         guest_sess.ai_replies_used += 1
+        db.add(user_msg)
+        await db.commit()
+        await db.refresh(user_msg)
+        user_msg_reserved = True
     elif not auth_context.user.is_superuser:
         current_user = auth_context.user
         await db.execute(
             select(User).where(User.id == current_user.id).with_for_update()
         )
         await enforce_user_daily_quota(db, current_user, config)
+        db.add(user_msg)
+        await db.commit()
+        await db.refresh(user_msg)
+        user_msg_reserved = True
+    else:
+        db.add(user_msg)
+        await db.commit()
+        await db.refresh(user_msg)
+        user_msg_reserved = True
+
     # Route AI Provider and Model based on user tier (VIP Premium vs Free / Guest)
     if not auth_context.is_guest and auth_context.user.is_premium:
         provider = config.vip_user_provider or "gemini"
@@ -380,6 +412,16 @@ async def send_message(
             config=config,
         )
     except Exception as ai_err:
+        # Revert reserved message & guest quota on provider failure
+        if user_msg_reserved:
+            try:
+                await db.delete(user_msg)
+                if auth_context.is_guest and auth_context.guest_session:
+                    auth_context.guest_session.ai_replies_used = max(0, auth_context.guest_session.ai_replies_used - 1)
+                await db.commit()
+            except Exception:
+                pass
+
         err_str = str(ai_err)
         if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
             raise HTTPException(
@@ -390,19 +432,6 @@ async def send_message(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"AI service error: {err_str}",
         )
-
-    user_msg = Message(
-        conversation_id=conv.id,
-        sender="user",
-        content=body.content.strip(),
-        idempotency_key=body.idempotency_key,
-        tokens_used=0,
-        input_tokens=0,
-        output_tokens=0,
-        model_used="user-input",
-        cost_usd=0.0,
-    )
-    db.add(user_msg)
 
     assistant_msg = Message(
         conversation_id=conv.id,
@@ -419,24 +448,28 @@ async def send_message(
     await db.commit()
     await db.refresh(assistant_msg)
 
-    # Evaluate Ad Eligibility
-    user_msg_count_res = await db.execute(
-        select(func.count(Message.id))
-        .join(Conversation, Message.conversation_id == Conversation.id)
-        .where(Conversation.user_id == current_user.id, Message.sender == "user")
-    )
-    user_msg_count = user_msg_count_res.scalar() or 0
-
-    from app.core.ad_policy import AdEligibilityPolicy
-    ad_eval = AdEligibilityPolicy.evaluate_interstitial(
-        user_message_count=user_msg_count,
-        user=current_user,
-        config=config,
-    )
-
     msg_resp = MessageResponse.model_validate(assistant_msg)
-    msg_resp.show_interstitial_ad = ad_eval["show_ad"]
-    msg_resp.ad_unit_id = ad_eval["ad_unit_id"]
+
+    # Evaluate Ad Eligibility for registered users
+    if not auth_context.is_guest and auth_context.user:
+        current_user = auth_context.user
+        user_msg_count_res = await db.execute(
+            select(func.count(Message.id))
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .where(Conversation.user_id == current_user.id, Message.sender == "user")
+        )
+        user_msg_count = user_msg_count_res.scalar() or 0
+
+        from app.core.ad_policy import AdEligibilityPolicy
+        ad_eval = AdEligibilityPolicy.evaluate_interstitial(
+            user_message_count=user_msg_count,
+            user=current_user,
+            config=config,
+        )
+
+        msg_resp.show_interstitial_ad = ad_eval["show_ad"]
+        msg_resp.ad_unit_id = ad_eval["ad_unit_id"]
+
     return msg_resp
 
 

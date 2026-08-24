@@ -121,30 +121,59 @@ async def websocket_chat_endpoint(
                 )
                 continue
 
-            if await check_global_ai_capacity(db, config):
-                await websocket.send_json(
-                    {
-                        "type": "error",
-                        "message": "Global daily AI capacity limit reached. Please try again tomorrow.",
-                    }
-                )
+            try:
+                await check_global_ai_capacity(db, config)
+            except HTTPException as cap_err:
+                await websocket.send_json({"type": "error", "message": cap_err.detail})
                 continue
 
-            # Check User / Guest Daily Quota
-            status_info = await get_user_daily_quota_status(db, user_val, config)
-            if not status_info["is_unlimited"] and status_info["messages_sent_today"] >= status_info["total_allowed_today"]:
-                err_msg = (
-                    "Guest trial limit reached. Please register or log in to continue chatting!"
-                    if auth_context.is_guest
-                    else f"Daily AI message limit reached ({status_info['messages_sent_today']}/{status_info['total_allowed_today']}). Watch a rewarded ad or upgrade to VIP."
+            # Check User / Guest Daily Quota & Atomic Reservation
+            user_msg_reserved = False
+            user_msg = Message(
+                conversation_id=conv.id,
+                sender="user",
+                content=user_text,
+                tokens_used=0,
+            )
+
+            if auth_context.is_guest and auth_context.guest_session:
+                sess_res = await db.execute(
+                    select(GuestSession).where(GuestSession.id == auth_context.guest_session.id).with_for_update()
                 )
-                await websocket.send_json(
-                    {
-                        "type": "error",
-                        "message": err_msg,
-                    }
+                guest_sess = sess_res.scalar_one_or_none() or auth_context.guest_session
+                guest_limit = config.guest_ai_replies_limit if config else 1
+                if guest_sess.ai_replies_used >= guest_limit:
+                    await websocket.send_json(
+                        {
+                            "type": "error",
+                            "message": "Guest trial limit reached. Please register or log in to continue chatting!",
+                        }
+                    )
+                    continue
+                guest_sess.ai_replies_used += 1
+                db.add(user_msg)
+                await db.commit()
+                await db.refresh(user_msg)
+                user_msg_reserved = True
+            elif not auth_context.is_guest and not auth_context.user.is_superuser:
+                await db.execute(
+                    select(User).where(User.id == auth_context.user.id).with_for_update()
                 )
-                continue
+                try:
+                    from app.core.quota import enforce_user_daily_quota
+                    await enforce_user_daily_quota(db, auth_context.user, config)
+                    db.add(user_msg)
+                    await db.commit()
+                    await db.refresh(user_msg)
+                    user_msg_reserved = True
+                except HTTPException as quota_err:
+                    await websocket.send_json({"type": "error", "message": quota_err.detail})
+                    continue
+            else:
+                db.add(user_msg)
+                await db.commit()
+                await db.refresh(user_msg)
+                user_msg_reserved = True
 
             # 2. Fetch history
             history_result = await db.execute(
@@ -155,7 +184,7 @@ async def websocket_chat_endpoint(
             past_messages = history_result.scalars().all()
             message_history = [
                 {"sender": m.sender, "content": m.content}
-                for m in past_messages
+                for m in past_messages[:-1]
             ]
 
             # Route AI Provider and Model based on user tier (VIP Premium vs Free)
@@ -190,6 +219,16 @@ async def websocket_chat_endpoint(
                     full_chunks.append(chunk)
                     await websocket.send_json({"type": "chunk", "content": chunk})
             except Exception as stream_err:
+                # Revert reserved message & guest quota on provider failure
+                if user_msg_reserved:
+                    try:
+                        await db.delete(user_msg)
+                        if auth_context.is_guest and auth_context.guest_session:
+                            auth_context.guest_session.ai_replies_used = max(0, auth_context.guest_session.ai_replies_used - 1)
+                        await db.commit()
+                    except Exception:
+                        pass
+
                 err_msg = str(stream_err)
                 if "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg:
                     clean_error = "AI service quota temporarily exhausted. Please wait a moment and try again."
@@ -203,15 +242,6 @@ async def websocket_chat_endpoint(
             if not full_response:
                 await websocket.send_json({"type": "error", "message": "Received empty response from AI service."})
                 continue
-
-            # 4. Save user message & assistant response atomically only on stream success
-            user_msg = Message(
-                conversation_id=conv.id,
-                sender="user",
-                content=user_text,
-                tokens_used=0,
-            )
-            db.add(user_msg)
 
             in_tokens = (len(user_text) + len(conv.character.system_prompt)) // 4
             out_tokens = len(full_response) // 4
@@ -229,10 +259,6 @@ async def websocket_chat_endpoint(
                 cost_usd=cost,
             )
             db.add(assistant_msg)
-
-            # If guest user, increment guest replies used count
-            if auth_context.is_guest and auth_context.guest_session:
-                auth_context.guest_session.ai_replies_used += 1
 
             conv.updated_at = datetime.now(timezone.utc)
             await db.commit()
