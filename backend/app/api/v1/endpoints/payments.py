@@ -60,7 +60,13 @@ async def sync_subscription(
             headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
         )
 
-    await PaymentService.sync_user_subscription(db, auth_context.user, request)
+    try:
+        await PaymentService.sync_user_subscription(db, auth_context.user, request)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
 
     return SubscriptionStatusResponse(
         is_premium=auth_context.user.is_premium,
@@ -69,6 +75,7 @@ async def sync_subscription(
         active_product_id=request.product_id,
         status="ACTIVE" if auth_context.user.is_premium else "EXPIRED",
     )
+
 
 
 @router.get("/subscription-status", response_model=SubscriptionStatusResponse)

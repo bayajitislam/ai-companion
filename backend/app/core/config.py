@@ -170,7 +170,13 @@ class Settings(BaseSettings):
                     "PRODUCTION ERROR: A secure FIRST_SUPERUSER_PASSWORD must be explicitly configured in environment variables for production mode."
                 )
 
+            if not self.REVENUECAT_WEBHOOK_SECRET or not self.REVENUECAT_WEBHOOK_SECRET.strip():
+                raise ValueError(
+                    "PRODUCTION ERROR: REVENUECAT_WEBHOOK_SECRET must be explicitly configured in environment variables for production mode to prevent unauthenticated payment webhooks."
+                )
+
         return self
+
 
 
 

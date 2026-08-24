@@ -32,6 +32,20 @@ class PaymentService:
         event = payload.event
         event_type = event.type.upper()
         app_user_id = event.app_user_id
+        tx_id = event.transaction_id or event.id
+
+        # 0. Idempotency Check: Avoid processing duplicate webhook events
+        if tx_id:
+            existing_tx = await db.execute(
+                select(PaymentTransaction).where(
+                    PaymentTransaction.transaction_id == tx_id,
+                    PaymentTransaction.event_type == event_type,
+                )
+            )
+            dup = existing_tx.scalar_one_or_none()
+            if dup:
+                logger.info(f"Duplicate RevenueCat webhook event ignored: transaction_id={tx_id}, event_type={event_type}")
+                return dup
 
         # 1. Resolve User
         user: Optional[User] = None
@@ -45,7 +59,19 @@ class PaymentService:
                 result = await db.execute(select(User).where(User.email == app_user_id))
                 user = result.scalar_one_or_none()
 
-        # 2. Determine Expiration Date
+        # 2. Validate Product SKU & Determine Expiration Date
+        allowed_products = {
+            "vip_monthly",
+            "vip_yearly",
+            "vip_annual",
+            "vip_subscription",
+            "$rc_monthly",
+            "$rc_annual",
+        }
+        is_valid_product = bool(event.product_id and event.product_id in allowed_products)
+        if not is_valid_product and event.product_id:
+            logger.warning(f"RevenueCat webhook received unknown/unsupported product_id: '{event.product_id}'")
+
         expires_at = ms_to_utc_datetime(event.expiration_at_ms)
         if not expires_at and event_type in ("INITIAL_PURCHASE", "RENEWAL", "UNCANCELLATION"):
             expires_at = datetime.now(timezone.utc) + timedelta(days=30)
@@ -64,27 +90,38 @@ class PaymentService:
 
         if event_type in active_events:
             status = "ACTIVE"
-            if user:
+            if user and is_valid_product:
                 user.is_premium = True
                 user.premium_until = expires_at
+            elif user and not is_valid_product:
+                logger.warning(f"Prevented VIP grant for user {user.id}: product '{event.product_id}' is not an authorized VIP SKU")
         elif event_type in downgrade_events:
             if event_type == "REFUND":
                 status = "REFUNDED"
+                if user:
+                    user.is_premium = False
+                    user.premium_until = None
             elif event_type == "CANCELLATION":
                 status = "CANCELED"
+                # User retains VIP access until the already paid premium_until timestamp expires
+                if user and expires_at:
+                    user.premium_until = expires_at
+                    # Only mark as non-premium if premium_until has already passed
+                    now_utc = datetime.now(timezone.utc)
+                    if now_utc > expires_at:
+                        user.is_premium = False
             else:
                 status = "EXPIRED"
-
-            if user:
-                user.is_premium = False
-                user.premium_until = None
+                if user:
+                    user.is_premium = False
+                    user.premium_until = None
 
         # 4. Log Payment Transaction
         transaction = PaymentTransaction(
             user_id=user.id if user else None,
             provider="revenuecat",
             product_id=event.product_id,
-            transaction_id=event.transaction_id or event.id,
+            transaction_id=tx_id,
             original_transaction_id=event.original_transaction_id,
             event_type=event_type,
             status=status,
@@ -107,28 +144,68 @@ class PaymentService:
     async def sync_user_subscription(
         db: AsyncSession, user: User, request: DirectPaymentSyncRequest
     ) -> PaymentTransaction:
-        """Direct purchase sync endpoint called by client app upon purchase completion."""
-        expires_at = ms_to_utc_datetime(request.expires_at_ms)
-        if not expires_at:
-            expires_at = datetime.now(timezone.utc) + timedelta(days=30)
+        """Direct purchase sync endpoint called by client app upon purchase completion.
+        
+        CRITICAL SECURITY REQUIREMENT (SAFE RECONCILIATION ONLY):
+        The /payments/sync endpoint acts solely as a client entitlement reconciliation method.
+        It NEVER manufactures unverified VIP entitlement from client assertions alone.
+        It queries server-side PaymentTransaction records created by authenticated RevenueCat webhooks.
+        If a verified active transaction exists for this transaction_id, entitlement is reconciled.
+        Otherwise, if no verified purchase record exists, the request is rejected.
+        """
+        # Valid product SKUs
+        allowed_products = {
+            "vip_monthly",
+            "vip_yearly",
+            "vip_annual",
+            "vip_subscription",
+            "$rc_monthly",
+            "$rc_annual",
+        }
+        if request.product_id and request.product_id not in allowed_products:
+            logger.warning(f"Sync attempt with unknown product ID: {request.product_id}")
+            raise ValueError(f"Unknown or unsupported product ID: {request.product_id}")
 
-        user.is_premium = True
-        user.premium_until = expires_at
+        # Idempotency & Verified Transaction Lookup
+        tx_res = await db.execute(
+            select(PaymentTransaction).where(
+                PaymentTransaction.transaction_id == request.transaction_id,
+            )
+        )
+        existing_tx = tx_res.scalar_one_or_none()
 
-        transaction = PaymentTransaction(
-            user_id=user.id,
-            provider="revenuecat_direct",
-            product_id=request.product_id,
-            transaction_id=request.transaction_id,
-            event_type="DIRECT_SYNC",
-            status="ACTIVE",
-            expires_at=expires_at,
+        if existing_tx:
+            if existing_tx.status in ("EXPIRED", "REFUNDED", "CANCELED"):
+                logger.warning(f"Transaction ID {request.transaction_id} is in status {existing_tx.status}")
+                user.is_premium = False
+                user.premium_until = None
+                await db.commit()
+                await db.refresh(user)
+                raise ValueError(f"Transaction is inactive or has been {existing_tx.status.lower()}.")
+
+            # Ownership check
+            if existing_tx.user_id is None:
+                existing_tx.user_id = user.id
+            elif existing_tx.user_id != user.id:
+                logger.warning(
+                    f"Transaction ID {request.transaction_id} belongs to user {existing_tx.user_id}, not {user.id}"
+                )
+                raise ValueError("Transaction belongs to another user account.")
+
+            # Reconcile entitlement
+            user.is_premium = True
+            user.premium_until = existing_tx.expires_at
+            await db.commit()
+            await db.refresh(existing_tx)
+            await db.refresh(user)
+            logger.info(f"Reconciled verified subscription for user {user.id} via transaction {existing_tx.transaction_id}")
+            return existing_tx
+
+        # If no server-verified webhook transaction exists yet, reject unverified grant
+        logger.warning(f"Sync attempt for unverified transaction ID {request.transaction_id} by user {user.id}")
+        raise ValueError(
+            f"No verified purchase found for transaction ID '{request.transaction_id}'. "
+            "Entitlement requires server-side purchase verification."
         )
 
-        db.add(transaction)
-        await db.commit()
-        await db.refresh(transaction)
-        await db.refresh(user)
 
-        logger.info(f"Direct subscription sync completed for user {user.id}")
-        return transaction
