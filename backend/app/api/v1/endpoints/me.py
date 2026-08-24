@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from app.core.security import get_password_hash
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -285,6 +285,15 @@ async def register_device_fcm_token(
         target_user = res.scalar_one_or_none()
 
     if target_user:
+        if token and isinstance(token, str) and token.strip():
+            token = token.strip()
+            # Disassociate token from any other user or guest record to prevent duplicate push notifications
+            await db.execute(
+                update(User)
+                .where(User.fcm_token == token, User.id != target_user.id)
+                .values(fcm_token=None)
+            )
+
         target_user.fcm_token = token
         target_user.push_notifications_enabled = enabled
         await db.commit()

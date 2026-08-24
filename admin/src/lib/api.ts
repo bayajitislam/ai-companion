@@ -188,12 +188,34 @@ export interface Character {
   access_level?: string;
   is_featured?: boolean;
   is_active?: boolean;
+  approval_status?: "approved" | "pending" | "rejected" | string;
+  rejection_reason?: string | null;
+  is_deleted?: boolean;
+  total_time_spent_seconds?: number;
   access_code?: string;
   locked?: boolean;
   creator_id?: string;
   creator_email?: string;
   created_at: string;
 }
+
+export interface PopularCharacter {
+  id: string;
+  name: string;
+  title: string;
+  avatar_url?: string | null;
+  category: string;
+  is_public: boolean;
+  approval_status: string;
+  is_deleted: boolean;
+  creator_email?: string | null;
+  total_conversations: number;
+  total_messages: number;
+  total_favorites: number;
+  total_time_spent_seconds: number;
+  created_at: string;
+}
+
 
 export interface AdminUser {
   id: string;

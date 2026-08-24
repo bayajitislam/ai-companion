@@ -30,8 +30,10 @@ async def revenuecat_webhook(
     """
     # Verify Authorization secret if configured
     if settings.REVENUECAT_WEBHOOK_SECRET:
-        expected_auth = f"Bearer {settings.REVENUECAT_WEBHOOK_SECRET}"
-        if not authorization or authorization.strip() != expected_auth:
+        raw_auth = (authorization or "").strip()
+        secret = settings.REVENUECAT_WEBHOOK_SECRET.strip()
+        valid_auth_headers = {secret, f"Bearer {secret}"}
+        if raw_auth not in valid_auth_headers:
             logger.warning("Unauthorized RevenueCat webhook attempt with invalid auth header.")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

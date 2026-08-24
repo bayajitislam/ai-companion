@@ -66,13 +66,17 @@ async def broadcast_push_notification_campaign(
 ) -> Any:
     """Broadcast a custom push notification campaign to all active users with FCM tokens."""
     result = await db.execute(
-        select(User.fcm_token).where(
+        select(User.fcm_token)
+        .distinct()
+        .where(
             User.is_active == True,
             User.push_notifications_enabled == True,
             User.fcm_token.isnot(None),
         )
     )
-    tokens = [t for t in result.scalars().all() if t]
+    raw_tokens = result.scalars().all()
+    # Deduplicate tokens while preserving order
+    tokens = list(dict.fromkeys([t.strip() for t in raw_tokens if t and t.strip()]))
 
     campaign = NotificationCampaign(
         title=payload.title,

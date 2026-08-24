@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UUID
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base
@@ -33,6 +33,10 @@ class Character(Base):
     access_level: Mapped[str] = mapped_column(String(50), default="FREE", nullable=False, index=True)
     is_featured: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    approval_status: Mapped[str] = mapped_column(String(50), default="approved", nullable=False, index=True)
+    rejection_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    total_time_spent_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     creator_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),

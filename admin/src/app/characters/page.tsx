@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, Character } from "@/lib/api";
+import { api, Character, PopularCharacter } from "@/lib/api";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import Toast from "@/components/ui/Toast";
 import { Badge } from "@/components/ui/Badge";
@@ -11,9 +11,26 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import {
   Sparkles, Plus, Trash2, RefreshCw, Eye,
   Tag, X, Star, Bot, Pencil, Upload, Image as ImageIcon, Film, AlertTriangle,
+  CheckCircle, XCircle, Clock, TrendingUp, MessageSquare, Heart, ShieldAlert, BarChart3, Users, Check
 } from "lucide-react";
 
 const DEFAULT_CATEGORIES = ["General", "Anime", "Childhood Friend", "Yandere", "Tsundere", "Sci-Fi", "Romance", "Gaming", "Fantasy", "Life Coach"];
+
+const REJECTION_TEMPLATES = [
+  "Content violates community guidelines regarding explicit or inappropriate language.",
+  "Low quality system prompt or incomplete greeting message. Please expand personality details.",
+  "Copyrighted or trademarked character name, avatar image, or background lore.",
+  "Duplicate character submission.",
+];
+
+function formatTimeSpent(seconds: number): string {
+  if (!seconds || seconds <= 0) return "0s";
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${minutes % 60}m`;
+}
 
 function MediaPreview({ url, type }: { url: string; type: "avatar" | "banner" }) {
   if (!url || !url.trim()) return null;
@@ -85,7 +102,11 @@ function AvatarDisplay({ url, name, size = "md" }: { url?: string | null; name: 
 
 export default function CharactersPage() {
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [pendingCharacters, setPendingCharacters] = useState<Character[]>([]);
+  const [popularCharacters, setPopularCharacters] = useState<PopularCharacter[]>([]);
+  
   const [loading, setLoading] = useState(true);
+  const [activeView, setActiveView] = useState<"catalog" | "pending" | "popularity">("catalog");
   const [filterType, setFilterType] = useState<"all" | "public" | "private">("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   
@@ -99,6 +120,12 @@ export default function CharactersPage() {
   const [editingChar, setEditingChar] = useState<Character | null>(null);
   const [inspectChar, setInspectChar] = useState<Character | null>(null);
   
+  // Moderation state
+  const [rejectingChar, setRejectingChar] = useState<Character | null>(null);
+  const [selectedReasonTemplate, setSelectedReasonTemplate] = useState<string>("");
+  const [customReasonText, setCustomReasonText] = useState<string>("");
+  const [moderatingId, setModeratingId] = useState<string | null>(null);
+
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
@@ -156,12 +183,19 @@ export default function CharactersPage() {
     setShowModal(true);
   };
 
-  const fetchCharacters = async () => {
+  const fetchAllData = async () => {
     setLoading(true);
     try {
-      const res = await api.get("/admin/characters");
-      const fetchedChars: Character[] = res.data;
+      const [allRes, pendingRes, popRes] = await Promise.all([
+        api.get("/admin/characters"),
+        api.get("/admin/characters/pending"),
+        api.get("/admin/characters/popularity"),
+      ]);
+
+      const fetchedChars: Character[] = allRes.data;
       setCharacters(fetchedChars);
+      setPendingCharacters(pendingRes.data);
+      setPopularCharacters(popRes.data);
 
       // Collect categories dynamically
       const existingCats = Array.from(
@@ -178,7 +212,7 @@ export default function CharactersPage() {
     }
   };
 
-  useEffect(() => { fetchCharacters(); }, []);
+  useEffect(() => { fetchAllData(); }, []);
 
   const handleAddNewCategory = () => {
     const trimmed = newCategoryInput.trim();
@@ -281,12 +315,47 @@ export default function CharactersPage() {
     }
   };
 
+  const handleApproveCharacter = async (char: Character) => {
+    setModeratingId(char.id);
+    try {
+      await api.put(`/admin/characters/${char.id}/moderate`, { status: "approved" });
+      setToast({ msg: `Character "${char.name}" approved! User notified via email 🎉`, type: "success" });
+      fetchAllData();
+    } catch (err: any) {
+      setToast({ msg: err.response?.data?.detail || "Failed to approve character.", type: "error" });
+    } finally {
+      setModeratingId(null);
+    }
+  };
+
+  const handleExecuteReject = async () => {
+    if (!rejectingChar) return;
+    const finalReason = customReasonText.trim() || selectedReasonTemplate || "Does not meet community guidelines.";
+    setModeratingId(rejectingChar.id);
+
+    try {
+      await api.put(`/admin/characters/${rejectingChar.id}/moderate`, {
+        status: "rejected",
+        reason: finalReason,
+      });
+      setToast({ msg: `Character "${rejectingChar.name}" rejected. Rejection reason email sent.`, type: "success" });
+      setRejectingChar(null);
+      setSelectedReasonTemplate("");
+      setCustomReasonText("");
+      fetchAllData();
+    } catch (err: any) {
+      setToast({ msg: err.response?.data?.detail || "Failed to reject character.", type: "error" });
+    } finally {
+      setModeratingId(null);
+    }
+  };
+
   const openDeleteDialog = (char: Character) => {
     setDialog({
       isOpen: true,
       title: "Delete Character",
-      description: `Are you sure you want to delete "${char.name}"? This removes the character from all active conversations.`,
-      confirmText: "Delete",
+      description: `Are you sure you want to soft delete "${char.name}"? It will be archived and hidden from public view, but analytics stats will remain intact.`,
+      confirmText: "Soft Delete",
       onConfirm: () => executeDeleteCharacter(char),
     });
   };
@@ -295,8 +364,9 @@ export default function CharactersPage() {
     setDeletingId(char.id);
     try {
       await api.delete(`/admin/characters/${char.id}`);
-      setCharacters((prev) => prev.filter((c) => (c.id !== char.id)));
-      setToast({ msg: `"${char.name}" deleted.`, type: "success" });
+      setCharacters((prev) => prev.map((c) => c.id === char.id ? { ...c, is_deleted: true, is_active: false } : c));
+      setToast({ msg: `"${char.name}" soft deleted (analytics retained).`, type: "success" });
+      fetchAllData();
     } catch {
       setToast({ msg: "Failed to delete character.", type: "error" });
     } finally {
@@ -313,13 +383,13 @@ export default function CharactersPage() {
         msg: `${character.name} is ${nextState ? "now a featured waifu!" : "no longer featured."}`,
         type: "success",
       });
-      fetchCharacters();
+      fetchAllData();
     } catch (err: any) {
       setToast({ msg: err.response?.data?.detail || "Failed to update featured status.", type: "error" });
     }
   };
 
-  const featuredWaifus = characters.filter((c) => c.is_featured);
+  const featuredWaifus = characters.filter((c) => c.is_featured && !c.is_deleted);
 
   const filteredCharacters = characters.filter((c) => {
     if (filterType === "public" && !c.is_public) return false;
@@ -332,10 +402,10 @@ export default function CharactersPage() {
     <div className="space-y-6 w-full max-w-7xl mx-auto">
 
       <PageHeader
-        title="Waifu Characters"
-        description="Create, edit, and configure AI companions. Upload custom avatars, banner GIFs, and manage categories."
-        eyebrow="Character Catalog"
-        icon={<Sparkles className="w-5 h-5" />}
+        title="Waifu Characters & Moderation"
+        description="Approve community submissions, manage AI companions, inspect popularity analytics, and edit waifu profiles."
+        eyebrow="Character Operations Hub"
+        icon={<Sparkles className="w-5 h-5 text-indigo-400" />}
         actions={
           <>
             <Button
@@ -343,7 +413,7 @@ export default function CharactersPage() {
               size="sm"
               loading={loading}
               icon={<RefreshCw className="w-3.5 h-3.5" />}
-              onClick={fetchCharacters}
+              onClick={fetchAllData}
             >
               Refresh
             </Button>
@@ -359,193 +429,573 @@ export default function CharactersPage() {
         }
       />
 
-      {/* Featured Guest Waifus Hero Banner */}
-      {featuredWaifus.length > 0 ? (
-        <div className="p-5 rounded-xl bg-[#121215] border border-indigo-500/30 space-y-4 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-zinc-800/60">
-            <div className="flex items-center gap-2">
-              <Badge variant="primary">Featured Guest Waifus ({featuredWaifus.length})</Badge>
-              <Badge variant="success" dot>Guest Trial Active</Badge>
-            </div>
-            <p className="text-xs text-zinc-400">
-              Guest users can chat with any featured waifu during trial sessions.
-            </p>
+      {/* Overview Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div
+          onClick={() => setActiveView("catalog")}
+          className={`p-4 rounded-xl border transition-all cursor-pointer ${
+            activeView === "catalog"
+              ? "bg-indigo-600/10 border-indigo-500/50 shadow-md"
+              : "bg-[#121215] border-[#27272a] hover:border-zinc-700"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-zinc-400 font-medium">All Characters</span>
+            <Bot className="w-4 h-4 text-indigo-400" />
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {featuredWaifus.map((waifu) => (
-              <div key={waifu.id} className="p-3 rounded-lg bg-zinc-900/80 border border-zinc-800 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <AvatarDisplay url={waifu.avatar_url} name={waifu.name} size="sm" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-white truncate">{waifu.name}</p>
-                    <p className="text-[10px] text-indigo-300 truncate">{waifu.title || "AI Companion"}</p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => populateFormForEdit(waifu)}
-                  className="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-all shrink-0"
-                  title="Edit Waifu"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
+          <div className="mt-2 flex items-baseline justify-between">
+            <span className="text-2xl font-bold text-white">{characters.length}</span>
+            <span className="text-[10px] text-zinc-500">
+              {characters.filter((c) => c.is_public).length} Public / {characters.filter((c) => !c.is_public).length} Private
+            </span>
           </div>
         </div>
-      ) : (
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 flex items-center gap-3 text-xs">
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-          <div className="flex-1">
-            <p className="font-semibold">No Featured Guest Waifus Selected</p>
-            <p className="text-zinc-400 text-xs mt-0.5">
-              Guest users cannot start a free trial chat until at least one character is selected. Click <strong className="text-amber-300">Set Featured</strong> on any character below to activate guest trial mode.
-            </p>
+
+        <div
+          onClick={() => setActiveView("pending")}
+          className={`p-4 rounded-xl border transition-all cursor-pointer ${
+            activeView === "pending"
+              ? "bg-amber-500/15 border-amber-500/50 shadow-md"
+              : pendingCharacters.length > 0
+              ? "bg-amber-500/10 border-amber-500/30 hover:border-amber-500/50"
+              : "bg-[#121215] border-[#27272a] hover:border-zinc-700"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-amber-400">Pending Review</span>
+            <Clock className="w-4 h-4 text-amber-400 animate-pulse" />
+          </div>
+          <div className="mt-2 flex items-baseline justify-between">
+            <span className="text-2xl font-bold text-amber-300">{pendingCharacters.length}</span>
+            {pendingCharacters.length > 0 ? (
+              <Badge variant="warning" dot>Action Required</Badge>
+            ) : (
+              <span className="text-[10px] text-zinc-500">Queue Clean</span>
+            )}
+          </div>
+        </div>
+
+        <div
+          onClick={() => setActiveView("popularity")}
+          className={`p-4 rounded-xl border transition-all cursor-pointer ${
+            activeView === "popularity"
+              ? "bg-purple-600/10 border-purple-500/50 shadow-md"
+              : "bg-[#121215] border-[#27272a] hover:border-zinc-700"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-zinc-400 font-medium">Popularity Ranking</span>
+            <TrendingUp className="w-4 h-4 text-purple-400" />
+          </div>
+          <div className="mt-2 flex items-baseline justify-between">
+            <span className="text-2xl font-bold text-purple-300">{popularCharacters.length}</span>
+            <span className="text-[10px] text-zinc-500">Usage Analytics</span>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-[#121215] border border-[#27272a]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-zinc-400 font-medium">Featured Guest Waifus</span>
+            <Star className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="mt-2 flex items-baseline justify-between">
+            <span className="text-2xl font-bold text-white">{featuredWaifus.length}</span>
+            <Badge variant={featuredWaifus.length > 0 ? "success" : "destructive"}>
+              {featuredWaifus.length > 0 ? "Trial Active" : "No Waifu Set"}
+            </Badge>
+          </div>
+        </div>
+      </div>
+
+      {/* Main View Switcher Header */}
+      <div className="flex items-center gap-2 border-b border-zinc-800 pb-3">
+        <button
+          onClick={() => setActiveView("catalog")}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all ${
+            activeView === "catalog"
+              ? "bg-indigo-600 text-white shadow-md"
+              : "bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800"
+          }`}
+        >
+          <Bot className="w-3.5 h-3.5" /> Character Catalog ({characters.length})
+        </button>
+
+        <button
+          onClick={() => setActiveView("pending")}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all relative ${
+            activeView === "pending"
+              ? "bg-amber-500 text-black shadow-md"
+              : "bg-zinc-900 text-amber-400 hover:text-amber-300 border border-amber-500/30"
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" /> Pending Approvals ({pendingCharacters.length})
+          {pendingCharacters.length > 0 && (
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping absolute -top-1 -right-1" />
+          )}
+        </button>
+
+        <button
+          onClick={() => setActiveView("popularity")}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all ${
+            activeView === "popularity"
+              ? "bg-purple-600 text-white shadow-md"
+              : "bg-zinc-900 text-purple-300 hover:text-white border border-zinc-800"
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5" /> Popularity Analytics
+        </button>
+      </div>
+
+      {/* ======================= VIEW 1: PENDING APPROVAL QUEUE ======================= */}
+      {activeView === "pending" && (
+        <div className="space-y-4">
+          {pendingCharacters.length === 0 ? (
+            <EmptyState
+              icon={<CheckCircle className="w-6 h-6 text-green-400" />}
+              title="No Pending Submissions"
+              description="All user-submitted public characters have been reviewed! Submissions will automatically appear here when published by users."
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4">
+              {pendingCharacters.map((c) => (
+                <div
+                  key={c.id}
+                  className="p-5 rounded-xl bg-[#121215] border border-amber-500/40 shadow-lg space-y-4"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800/80 pb-3">
+                    <div className="flex items-center gap-3">
+                      <AvatarDisplay url={c.avatar_url} name={c.name} size="lg" />
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-base font-bold text-white">{c.name}</h3>
+                          <Badge variant="warning">PENDING REVIEW ⏳</Badge>
+                          <Badge variant="default">{c.category}</Badge>
+                        </div>
+                        <p className="text-xs text-indigo-300 font-medium">{c.title || "User Companion"}</p>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          Submitted by: <strong className="text-zinc-200">{c.creator_email || "User"}</strong> • {new Date(c.created_at).toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="success"
+                        size="sm"
+                        loading={moderatingId === c.id}
+                        icon={<CheckCircle className="w-3.5 h-3.5" />}
+                        onClick={() => handleApproveCharacter(c)}
+                      >
+                        Approve & Publish 🚀
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        icon={<XCircle className="w-3.5 h-3.5" />}
+                        onClick={() => setRejectingChar(c)}
+                      >
+                        Reject with Reason
+                      </Button>
+                    </div>
+                  </div>
+
+                  {c.tagline && (
+                    <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 text-xs text-zinc-300">
+                      <strong className="text-zinc-400 font-medium">Tagline:</strong> &ldquo;{c.tagline}&rdquo;
+                    </div>
+                  )}
+
+                  {c.greeting && (
+                    <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 text-xs text-zinc-300">
+                      <strong className="text-zinc-400 font-medium">Greeting Message:</strong> &ldquo;{c.greeting}&rdquo;
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">System Prompt (Persona Instructions)</span>
+                    <pre className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 whitespace-pre-wrap font-mono max-h-48 overflow-y-auto leading-relaxed">
+                      {c.system_prompt}
+                    </pre>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ======================= VIEW 2: POPULARITY ANALYTICS ======================= */}
+      {activeView === "popularity" && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-purple-600/10 border border-purple-500/20 text-purple-200 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-purple-400 shrink-0" />
+              <span>
+                <strong>Popularity Analytics Engine:</strong> Ranks characters based on user conversation volume, message activity, user favorites, and time spent.
+              </span>
+            </div>
+            <Badge variant="primary">Soft-Deleted Data Preserved 📊</Badge>
+          </div>
+
+          <div className="rounded-xl border border-[#27272a] bg-[#121215] overflow-hidden shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-zinc-300">
+                <thead className="bg-zinc-900/90 text-zinc-400 font-semibold border-b border-zinc-800 uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">Rank</th>
+                    <th className="py-3 px-4">Waifu Character</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Status & Approval</th>
+                    <th className="py-3 px-4 text-right">Messages Sent</th>
+                    <th className="py-3 px-4 text-right">Conversations</th>
+                    <th className="py-3 px-4 text-right">Favorites</th>
+                    <th className="py-3 px-4 text-right">Time Spent</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/60">
+                  {popularCharacters.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="text-center py-8 text-zinc-500">
+                        No character usage stats recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    popularCharacters.map((c, idx) => (
+                      <tr
+                        key={c.id}
+                        className={`hover:bg-zinc-900/50 transition-colors ${
+                          c.is_deleted ? "opacity-60 bg-red-950/10" : ""
+                        }`}
+                      >
+                        <td className="py-3 px-4 font-mono font-bold text-sm">
+                          {idx === 0 ? "🥇 #1" : idx === 1 ? "🥈 #2" : idx === 2 ? "🥉 #3" : `#${idx + 1}`}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <AvatarDisplay url={c.avatar_url} name={c.name} size="sm" />
+                            <div>
+                              <p className="font-bold text-white truncate max-w-xs">{c.name}</p>
+                              <p className="text-[10px] text-zinc-400">{c.creator_email || "System Default"}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge variant="default">{c.category}</Badge>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {c.is_deleted ? (
+                              <Badge variant="destructive">Archived 🗑️</Badge>
+                            ) : c.approval_status === "pending" ? (
+                              <Badge variant="warning">Pending ⏳</Badge>
+                            ) : c.approval_status === "rejected" ? (
+                              <Badge variant="destructive">Rejected ❌</Badge>
+                            ) : (
+                              <Badge variant="success">Approved 🌐</Badge>
+                            )}
+                            <span className="text-[10px] text-zinc-400">
+                              {c.is_public ? "Public" : "Private"}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-bold text-purple-300 text-sm">
+                          {c.total_messages.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-zinc-300">
+                          {c.total_conversations.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-pink-400">
+                          ♥ {c.total_favorites}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-indigo-300 font-semibold">
+                          {formatTimeSpent(c.total_time_spent_seconds)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Filters Bar & Category Pills */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-lg p-1">
-          {(["all", "public", "private"] as const).map((f) => {
-            const labels = { all: `All (${characters.length})`, public: `Public (${characters.filter(c => c.is_public).length})`, private: `Private (${characters.filter(c => !c.is_public).length})` };
-            const active = filterType === f;
-            return (
-              <button
-                key={f}
-                onClick={() => setFilterType(f)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${active ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:text-white"}`}
-              >
-                {labels[f]}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-          {["All", ...customCategories].map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
-                selectedCategory === cat
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-white"
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Character Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-48 rounded-xl bg-zinc-900 border border-zinc-800 animate-pulse" />
-          ))}
-        </div>
-      ) : filteredCharacters.length === 0 ? (
-        <EmptyState
-          icon={<Bot className="w-5 h-5" />}
-          title="No Characters Found"
-          description="No characters match your current filter. Try changing the category or visibility filter."
-          action={
-            <Button
-              variant="primary"
-              size="sm"
-              icon={<Plus className="w-3.5 h-3.5" />}
-              onClick={() => { resetForm(); setShowModal(true); }}
-            >
-              Create Character
-            </Button>
-          }
-        />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredCharacters.map((c) => (
-            <div
-              key={c.id}
-              className={`p-4 rounded-xl bg-[#121215] border flex flex-col justify-between gap-3 transition-all ${
-                c.is_featured ? "border-indigo-500/40 shadow-sm" : "border-[#27272a] hover:border-zinc-700"
-              }`}
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-start gap-3">
-                  <AvatarDisplay url={c.avatar_url} name={c.name} size="lg" />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-sm font-bold text-white truncate">{c.name}</h3>
-                      {c.is_featured && (
-                        <Badge variant="primary">Featured</Badge>
-                      )}
-                    </div>
-                    <p className="text-xs text-indigo-300 font-medium truncate">{c.title || "AI Companion"}</p>
-                    
-                    <div className="flex items-center gap-1 mt-1.5">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-zinc-900 text-zinc-400 border border-zinc-800">
-                        <Tag className="w-2.5 h-2.5 text-zinc-400" /> {c.category || "General"}
-                      </span>
-                    </div>
-                  </div>
+      {/* ======================= VIEW 3: MAIN CATALOG GRID ======================= */}
+      {activeView === "catalog" && (
+        <div className="space-y-6">
+          {/* Featured Waifus Hero Banner */}
+          {featuredWaifus.length > 0 ? (
+            <div className="p-5 rounded-xl bg-[#121215] border border-indigo-500/30 space-y-4 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-zinc-800/60">
+                <div className="flex items-center gap-2">
+                  <Badge variant="primary">Featured Guest Waifus ({featuredWaifus.length})</Badge>
+                  <Badge variant="success" dot>Guest Trial Active</Badge>
                 </div>
-
-                {c.description && (
-                  <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">{c.description}</p>
-                )}
-
-                {c.greeting && (
-                  <p className="text-xs text-zinc-300 italic line-clamp-2 bg-zinc-900/60 p-2 rounded-lg border border-zinc-800">
-                    &ldquo;{c.greeting}&rdquo;
-                  </p>
-                )}
-
-                <button
-                  onClick={() => setInspectChar(c)}
-                  className="w-full text-left p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700 transition-all group"
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-semibold text-zinc-500 uppercase">System Prompt</span>
-                    <Eye className="w-3 h-3 text-zinc-500 group-hover:text-indigo-400 transition-colors" />
-                  </div>
-                  <p className="text-xs text-zinc-400 line-clamp-2 font-mono">{c.system_prompt}</p>
-                </button>
+                <p className="text-xs text-zinc-400">
+                  Guest users can chat with any featured waifu during trial sessions.
+                </p>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80">
-                <span className="text-[10px] text-zinc-500">{c.creator_email || "System"}</span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => handleToggleFeatured(c)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${
-                      c.is_featured
-                        ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/30 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30"
-                        : "bg-zinc-900 hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-400 border-zinc-800 hover:border-indigo-500/20"
-                    }`}
-                  >
-                    {c.is_featured ? "★ Featured" : "☆ Set Featured"}
-                  </button>
-                  <button
-                    onClick={() => populateFormForEdit(c)}
-                    className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 transition-all"
-                    title="Edit"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => openDeleteDialog(c)}
-                    disabled={deletingId === c.id}
-                    className="p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/10 text-zinc-500 hover:text-rose-400 border border-zinc-800 transition-all disabled:opacity-40"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {featuredWaifus.map((waifu) => (
+                  <div key={waifu.id} className="p-3 rounded-lg bg-zinc-900/80 border border-zinc-800 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <AvatarDisplay url={waifu.avatar_url} name={waifu.name} size="sm" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{waifu.name}</p>
+                        <p className="text-[10px] text-indigo-300 truncate">{waifu.title || "AI Companion"}</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => populateFormForEdit(waifu)}
+                      className="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-all shrink-0"
+                      title="Edit Waifu"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
-          ))}
+          ) : (
+            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 flex items-center gap-3 text-xs">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="flex-1">
+                <p className="font-semibold">No Featured Guest Waifus Selected</p>
+                <p className="text-zinc-400 text-xs mt-0.5">
+                  Guest users cannot start a free trial chat until at least one character is selected. Click <strong className="text-amber-300">Set Featured</strong> on any character below to activate guest trial mode.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Filters Bar & Category Pills */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-lg p-1">
+              {(["all", "public", "private"] as const).map((f) => {
+                const labels = { all: `All (${characters.length})`, public: `Public (${characters.filter(c => c.is_public).length})`, private: `Private (${characters.filter(c => !c.is_public).length})` };
+                const active = filterType === f;
+                return (
+                  <button
+                    key={f}
+                    onClick={() => setFilterType(f)}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${active ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:text-white"}`}
+                  >
+                    {labels[f]}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+              {["All", ...customCategories].map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
+                    selectedCategory === cat
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-white"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Character Grid */}
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-48 rounded-xl bg-zinc-900 border border-zinc-800 animate-pulse" />
+              ))}
+            </div>
+          ) : filteredCharacters.length === 0 ? (
+            <EmptyState
+              icon={<Bot className="w-5 h-5" />}
+              title="No Characters Found"
+              description="No characters match your current filter. Try changing the category or visibility filter."
+              action={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={() => { resetForm(); setShowModal(true); }}
+                >
+                  Create Character
+                </Button>
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredCharacters.map((c) => (
+                <div
+                  key={c.id}
+                  className={`p-4 rounded-xl bg-[#121215] border flex flex-col justify-between gap-3 transition-all ${
+                    c.is_deleted
+                      ? "border-red-900/50 opacity-65 bg-red-950/10"
+                      : c.is_featured
+                      ? "border-indigo-500/40 shadow-sm"
+                      : "border-[#27272a] hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start gap-3">
+                      <AvatarDisplay url={c.avatar_url} name={c.name} size="lg" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-sm font-bold text-white truncate">{c.name}</h3>
+                          {c.is_deleted ? (
+                            <Badge variant="destructive">Archived 🗑️</Badge>
+                          ) : c.approval_status === "pending" ? (
+                            <Badge variant="warning">Pending ⏳</Badge>
+                          ) : c.approval_status === "rejected" ? (
+                            <Badge variant="destructive">Rejected ❌</Badge>
+                          ) : (
+                            <Badge variant="success">Approved 🌐</Badge>
+                          )}
+                          {c.is_featured && <Badge variant="primary">Featured</Badge>}
+                        </div>
+                        <p className="text-xs text-indigo-300 font-medium truncate">{c.title || "AI Companion"}</p>
+                        
+                        <div className="flex items-center gap-1 mt-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-zinc-900 text-zinc-400 border border-zinc-800">
+                            <Tag className="w-2.5 h-2.5 text-zinc-400" /> {c.category || "General"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {c.description && (
+                      <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">{c.description}</p>
+                    )}
+
+                    {c.rejection_reason && (
+                      <div className="p-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-[11px]">
+                        <strong>Rejection Reason:</strong> {c.rejection_reason}
+                      </div>
+                    )}
+
+                    <button
+                      onClick={() => setInspectChar(c)}
+                      className="w-full text-left p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700 transition-all group"
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-semibold text-zinc-500 uppercase">System Prompt</span>
+                        <Eye className="w-3 h-3 text-zinc-500 group-hover:text-indigo-400 transition-colors" />
+                      </div>
+                      <p className="text-xs text-zinc-400 line-clamp-2 font-mono">{c.system_prompt}</p>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80">
+                    <span className="text-[10px] text-zinc-500 truncate max-w-[120px]">{c.creator_email || "System"}</span>
+                    <div className="flex items-center gap-1.5">
+                      {!c.is_deleted && (
+                        <button
+                          onClick={() => handleToggleFeatured(c)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${
+                            c.is_featured
+                              ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/30 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30"
+                              : "bg-zinc-900 hover:bg-indigo-500/10 text-zinc-300 hover:text-indigo-400 border-zinc-800 hover:border-indigo-500/20"
+                          }`}
+                        >
+                          {c.is_featured ? "★ Featured" : "☆ Set Featured"}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => populateFormForEdit(c)}
+                        className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 transition-all"
+                        title="Edit"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      {!c.is_deleted && (
+                        <button
+                          onClick={() => openDeleteDialog(c)}
+                          disabled={deletingId === c.id}
+                          className="p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-500/10 text-zinc-500 hover:text-rose-400 border border-zinc-800 transition-all disabled:opacity-40"
+                          title="Soft Delete"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ======================= REJECTION MODAL ======================= */}
+      {rejectingChar && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#121215] border border-red-500/40 rounded-xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-2 text-red-400">
+                <XCircle className="w-5 h-5" />
+                <h3 className="text-base font-bold text-white">Reject Character Submission</h3>
+              </div>
+              <button onClick={() => setRejectingChar(null)} className="p-1 text-zinc-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-400">
+              Rejecting <strong>"{rejectingChar.name}"</strong> created by <strong>{rejectingChar.creator_email}</strong>. An email notification containing the rejection reason will be automatically sent to the creator.
+            </p>
+
+            <div className="space-y-2 text-xs">
+              <label className="admin-label">Select Pre-configured Rejection Reason Template</label>
+              <div className="space-y-1.5">
+                {REJECTION_TEMPLATES.map((tmpl) => (
+                  <button
+                    key={tmpl}
+                    type="button"
+                    onClick={() => {
+                      setSelectedReasonTemplate(tmpl);
+                      setCustomReasonText(tmpl);
+                    }}
+                    className={`w-full text-left p-2.5 rounded-lg border text-xs transition-all flex items-start justify-between gap-2 ${
+                      selectedReasonTemplate === tmpl
+                        ? "bg-red-500/10 border-red-500/50 text-red-300"
+                        : "bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800"
+                    }`}
+                  >
+                    <span>{tmpl}</span>
+                    {selectedReasonTemplate === tmpl && <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <label className="admin-label">Or Type Custom Rejection Note</label>
+              <textarea
+                value={customReasonText}
+                onChange={(e) => setCustomReasonText(e.target.value)}
+                rows={3}
+                placeholder="Explain why this character submission is rejected..."
+                className="admin-input resize-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
+              <Button variant="ghost" onClick={() => setRejectingChar(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                loading={moderatingId === rejectingChar.id}
+                onClick={handleExecuteReject}
+              >
+                Confirm Rejection & Send Email
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 

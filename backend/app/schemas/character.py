@@ -80,5 +80,15 @@ class CharacterResponse(CharacterBase):
     access_code: Optional[str] = None
     locked: Optional[bool] = None
     is_favorite: bool = False
+    approval_status: str = "approved"
+    rejection_reason: Optional[str] = None
+    is_deleted: bool = False
+    total_time_spent_seconds: int = 0
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CharacterModerationRequest(BaseModel):
+    status: str  # "approved" or "rejected"
+    reason: Optional[str] = None
+

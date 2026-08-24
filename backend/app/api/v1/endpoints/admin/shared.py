@@ -121,6 +121,28 @@ class AdminCharacterResponse(BaseModel):
     access_level: str = "GUEST_ALLOWED"
     is_featured: bool = False
     is_active: bool = True
+    approval_status: str = "approved"
+    rejection_reason: str | None = None
+    is_deleted: bool = False
+    total_time_spent_seconds: int = 0
     creator_id: uuid.UUID | None = None
     creator_email: str | None = None
     created_at: Any
+
+
+class AdminPopularCharacterResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    title: str
+    avatar_url: str | None = None
+    category: str = "General"
+    is_public: bool
+    approval_status: str = "approved"
+    is_deleted: bool = False
+    creator_email: str | None = None
+    total_conversations: int = 0
+    total_messages: int = 0
+    total_favorites: int = 0
+    total_time_spent_seconds: int = 0
+    created_at: Any
+

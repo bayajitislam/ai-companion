@@ -67,6 +67,10 @@ class PaymentService:
             "vip_subscription",
             "$rc_monthly",
             "$rc_annual",
+            "monthly",
+            "annual",
+            "test_product",
+            "rc_test_product",
         }
         is_valid_product = bool(event.product_id and event.product_id in allowed_products)
         if not is_valid_product and event.product_id:
@@ -85,6 +89,7 @@ class PaymentService:
             "PRODUCT_CHANGE",
             "SUBSCRIPTION_EXTENDED",
             "NON_RENEWING_PURCHASE",
+            "TEST",
         }
         downgrade_events = {"EXPIRATION", "CANCELLATION", "REFUND", "BILLING_ISSUE"}
 
@@ -92,7 +97,8 @@ class PaymentService:
             status = "ACTIVE"
             if user and is_valid_product:
                 user.is_premium = True
-                user.premium_until = expires_at
+                user.premium_until = expires_at or (datetime.now(timezone.utc) + timedelta(days=30))
+                db.add(user)
             elif user and not is_valid_product:
                 logger.warning(f"Prevented VIP grant for user {user.id}: product '{event.product_id}' is not an authorized VIP SKU")
         elif event_type in downgrade_events:
@@ -101,6 +107,7 @@ class PaymentService:
                 if user:
                     user.is_premium = False
                     user.premium_until = None
+                    db.add(user)
             elif event_type == "CANCELLATION":
                 status = "CANCELED"
                 # User retains VIP access until the already paid premium_until timestamp expires
@@ -110,11 +117,13 @@ class PaymentService:
                     now_utc = datetime.now(timezone.utc)
                     if now_utc > expires_at:
                         user.is_premium = False
+                    db.add(user)
             else:
                 status = "EXPIRED"
                 if user:
                     user.is_premium = False
                     user.premium_until = None
+                    db.add(user)
 
         # 4. Log Payment Transaction
         transaction = PaymentTransaction(
@@ -161,6 +170,10 @@ class PaymentService:
             "vip_subscription",
             "$rc_monthly",
             "$rc_annual",
+            "monthly",
+            "annual",
+            "test_product",
+            "rc_test_product",
         }
         if request.product_id and request.product_id not in allowed_products:
             logger.warning(f"Sync attempt with unknown product ID: {request.product_id}")

@@ -1,7 +1,7 @@
 import uuid
 from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -32,6 +32,8 @@ async def list_character_categories(
         .where(
             Character.is_active == True,  # noqa: E712
             Character.is_public == True,  # noqa: E712
+            Character.is_deleted == False,  # noqa: E712
+            Character.approval_status == "approved",
         )
         .distinct()
     )
@@ -46,7 +48,12 @@ async def list_character_categories(
     pop_query = (
         select(func.count(Conversation.id))
         .join(Character, Character.id == Conversation.character_id)
-        .where(Character.is_active == True, Character.is_public == True)  # noqa: E712
+        .where(
+            Character.is_active == True,  # noqa: E712
+            Character.is_public == True,  # noqa: E712
+            Character.is_deleted == False,  # noqa: E712
+            Character.approval_status == "approved",
+        )
     )
     pop_count_res = await db.execute(pop_query)
     total_convs = pop_count_res.scalar() or 0
@@ -71,7 +78,10 @@ async def list_user_favorites(
     query = (
         select(Character)
         .join(UserFavorite, Character.id == UserFavorite.character_id)
-        .where(UserFavorite.user_id == current_user.id)
+        .where(
+            UserFavorite.user_id == current_user.id,
+            Character.is_deleted == False,  # noqa: E712
+        )
         .order_by(UserFavorite.created_at.desc())
     )
     result = await db.execute(query)
@@ -97,16 +107,17 @@ async def list_characters(
     ctx: Optional[Any] = Depends(get_optional_current_auth_context),
 ) -> Any:
     """List public characters + user's custom private characters with access policy evaluation."""
-    query = select(Character)
+    query = select(Character).where(Character.is_deleted == False)  # noqa: E712
 
     current_user = ctx.user if ctx and not ctx.is_guest else None
     is_guest = ctx.is_guest if ctx else True
 
     if is_guest:
-        # Guests can view all active public characters (non-featured ones will have locked=True via access policy)
+        # Guests can view all active public characters that are approved
         query = query.where(
             Character.is_active == True,  # noqa: E712
             Character.is_public == True,  # noqa: E712
+            Character.approval_status == "approved",
         )
     elif creator_only:
         if not current_user:
@@ -116,12 +127,18 @@ async def list_characters(
         if current_user:
             query = query.where(
                 or_(
-                    Character.is_public == True,  # noqa: E712
+                    and_(
+                        Character.is_public == True,  # noqa: E712
+                        Character.approval_status == "approved",
+                    ),
                     Character.creator_id == current_user.id,
                 )
             )
         else:
-            query = query.where(Character.is_public == True)  # noqa: E712
+            query = query.where(
+                Character.is_public == True,  # noqa: E712
+                Character.approval_status == "approved",
+            )
 
     if category and category.strip() and category != "All":
         if category.lower() == "popular":
@@ -172,12 +189,46 @@ async def create_character(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ) -> Any:
-    """Create a new custom character. Only Premium VIP users and Superusers can create custom characters."""
-    if not current_user.is_premium and not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Premium VIP users can create custom AI companion characters. Upgrade to Premium to create your own companions.",
-        )
+    """Create a new custom character.
+    - Regular (Free) Users: Can create maximum 1 private character (is_public=False).
+    - Premium VIP & Superusers: Can create unlimited characters (public or private).
+    - Public characters created by non-superusers default to approval_status="pending".
+    """
+    # 0. Count existing non-deleted characters created by this user
+    count_query = select(func.count(Character.id)).where(
+        Character.creator_id == current_user.id,
+        Character.is_deleted == False,  # noqa: E712
+    )
+    count_res = await db.execute(count_query)
+    created_count = count_res.scalar() or 0
+
+    is_vip = current_user.is_premium or current_user.is_superuser
+    is_public = char_in.is_public
+
+    if not is_vip:
+        # Rule 1: Free users max 1 character
+        if created_count >= 1:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Free tier users can create a maximum of 1 private character. Upgrade to Premium VIP for unlimited custom AI companions!",
+            )
+        # Rule 2: Free users cannot publish publicly
+        if is_public:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Publishing characters publicly is a Premium VIP feature. Free characters must remain private.",
+            )
+        is_public = False
+
+    # Approval Status Logic
+    approval_status = "approved"
+    if is_public:
+        if current_user.is_superuser:
+            approval_status = "approved"
+        else:
+            approval_status = "pending"
+    else:
+        approval_status = "approved"
 
     # Non-superusers cannot set is_featured or assign GUEST_ALLOWED access_level
     is_featured = char_in.is_featured if current_user.is_superuser else False
@@ -199,10 +250,11 @@ async def create_character(
         personality_tags=tags_str,
         relationship_status=char_in.relationship_status,
         category=char_in.category,
-        is_public=char_in.is_public,
+        is_public=is_public,
         access_level=access_level,
         is_featured=is_featured,
         is_active=char_in.is_active,
+        approval_status=approval_status,
         creator_id=current_user.id,
     )
     db.add(db_char)
@@ -222,7 +274,12 @@ async def get_character(
     current_user: Optional[User] = Depends(get_optional_current_user),
 ) -> Any:
     """Get character details by ID."""
-    result = await db.execute(select(Character).where(Character.id == character_id))
+    result = await db.execute(
+        select(Character).where(
+            Character.id == character_id,
+            Character.is_deleted == False,  # noqa: E712
+        )
+    )
     character = result.scalar_one_or_none()
 
     if not character:
@@ -230,8 +287,8 @@ async def get_character(
             status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
         )
 
-    # Permission check for private character
-    if not character.is_public:
+    # Permission check for private or pending character
+    if not character.is_public or character.approval_status != "approved":
         if not current_user or (character.creator_id != current_user.id and not current_user.is_superuser):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
@@ -261,7 +318,12 @@ async def toggle_favorite_character(
     current_user: User = Depends(get_current_active_user),
 ) -> Any:
     """Toggle favorite status for a character."""
-    result = await db.execute(select(Character).where(Character.id == character_id))
+    result = await db.execute(
+        select(Character).where(
+            Character.id == character_id,
+            Character.is_deleted == False,  # noqa: E712
+        )
+    )
     character = result.scalar_one_or_none()
 
     if not character:
@@ -303,8 +365,15 @@ async def update_character(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ) -> Any:
-    """Update a character owned by the current user."""
-    result = await db.execute(select(Character).where(Character.id == character_id))
+    """Update a character owned by current user.
+    Note: Published/public characters cannot be edited by non-superusers after creation.
+    """
+    result = await db.execute(
+        select(Character).where(
+            Character.id == character_id,
+            Character.is_deleted == False,  # noqa: E712
+        )
+    )
     character = result.scalar_one_or_none()
 
     if not character:
@@ -316,6 +385,13 @@ async def update_character(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to modify this character.",
+        )
+
+    # Edit Lock for Published characters
+    if character.is_public and not current_user.is_superuser:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Published public characters cannot be edited after submission. You can delete this companion if needed.",
         )
 
     update_data = char_in.model_dump(exclude_unset=True)
@@ -344,8 +420,13 @@ async def delete_character(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ) -> Any:
-    """Delete a character owned by the current user."""
-    result = await db.execute(select(Character).where(Character.id == character_id))
+    """Delete a character owned by current user (performs soft deletion for analytics retention)."""
+    result = await db.execute(
+        select(Character).where(
+            Character.id == character_id,
+            Character.is_deleted == False,  # noqa: E712
+        )
+    )
     character = result.scalar_one_or_none()
 
     if not character:
@@ -359,6 +440,8 @@ async def delete_character(
             detail="You do not have permission to delete this character.",
         )
 
-    await db.delete(character)
+    # Soft Delete for Analytics Retention
+    character.is_deleted = True
+    character.is_active = False
     await db.commit()
     return {"message": "Character deleted successfully."}
