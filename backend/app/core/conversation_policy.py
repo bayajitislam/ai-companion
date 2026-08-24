@@ -1,0 +1,76 @@
+"""
+Lashara AI Conversation Usage Policy, Token Caps & Cost Protection System
+Authoritative central policy for message limits, token quotas, conversational preambles, and anti-abuse safeguards.
+"""
+
+from typing import Any, Dict, Optional
+from app.models.config import AppConfig
+
+# Default System-wide Constants
+MAX_USER_MESSAGE_CHARS: int = 10000
+RECENT_MESSAGES_LIMIT: int = 20
+MAX_SUMMARY_TOKENS: int = 500
+
+# Daily Message Limits
+FREE_DAILY_MESSAGES: int = 50
+VIP_DAILY_MESSAGES: int = 1000
+
+# Rewarded Ad Bonuses
+REWARDED_MESSAGES_PER_GRANT: int = 5
+MAX_REWARDED_GRANTS_PER_DAY: int = 3
+MAX_DAILY_REWARDED_MESSAGES: int = REWARDED_MESSAGES_PER_GRANT * MAX_REWARDED_GRANTS_PER_DAY  # 15
+
+# Response Token Caps
+MAX_OUTPUT_TOKENS_FREE: int = 250
+MAX_OUTPUT_TOKENS_VIP: int = 400
+
+# Conversational Style Preamble
+SYSTEM_CONVERSATIONAL_POLICY: str = (
+    "\n[CONVERSATION STYLE & CONCISENESS POLICY]:\n"
+    "- Speak naturally, warmly, and conversationally.\n"
+    "- Prioritize personality, emotion, and direct interaction.\n"
+    "- Keep responses concise. Normally respond in 1 to 3 short paragraphs (~30-150 words).\n"
+    "- Avoid unnecessary long monologues, essays, or generic bulleted lectures.\n"
+    "- If the user requests a very long article, essay, guide, story, or multi-thousand-word output, "
+    "politely explain that you are designed for intimate conversational interaction and provide a concise, engaging version instead.\n"
+    "- Stay focused on the user's immediate conversational intent.\n\n"
+)
+
+
+class ConversationUsagePolicy:
+    """Central evaluator for Free vs VIP user AI conversation policies."""
+
+    @staticmethod
+    def get_tier_policy(is_premium: bool, config: Optional[AppConfig] = None) -> Dict[str, Any]:
+        """Return the complete runtime policy configuration for a user tier."""
+        if is_premium:
+            vip_limit = (getattr(config, "vip_daily_ai_limit", VIP_DAILY_MESSAGES) or VIP_DAILY_MESSAGES) if config else VIP_DAILY_MESSAGES
+            max_out_tokens = getattr(config, "max_output_tokens_vip", MAX_OUTPUT_TOKENS_VIP) or MAX_OUTPUT_TOKENS_VIP
+            return {
+                "tier": "VIP",
+                "daily_message_limit": vip_limit,
+                "max_output_tokens": max_out_tokens,
+                "ads_enabled": False,
+                "rewarded_ads_enabled": False,
+                "rewarded_messages_per_grant": 0,
+                "max_rewarded_grants_per_day": 0,
+                "max_user_message_chars": MAX_USER_MESSAGE_CHARS,
+                "recent_messages_limit": RECENT_MESSAGES_LIMIT,
+            }
+        else:
+            free_limit = (getattr(config, "max_daily_free_messages", FREE_DAILY_MESSAGES) or FREE_DAILY_MESSAGES) if config else FREE_DAILY_MESSAGES
+            reward_enabled = getattr(config, "rewarded_ads_enabled", True) if config else True
+            reward_bonus = (getattr(config, "rewarded_ad_bonus_messages", REWARDED_MESSAGES_PER_GRANT) or REWARDED_MESSAGES_PER_GRANT) if config else REWARDED_MESSAGES_PER_GRANT
+            max_out_tokens = getattr(config, "max_output_tokens_free", MAX_OUTPUT_TOKENS_FREE) or MAX_OUTPUT_TOKENS_FREE
+
+            return {
+                "tier": "FREE",
+                "daily_message_limit": free_limit,
+                "max_output_tokens": max_out_tokens,
+                "ads_enabled": getattr(config, "admob_enabled", True) if config else True,
+                "rewarded_ads_enabled": reward_enabled,
+                "rewarded_messages_per_grant": reward_bonus,
+                "max_rewarded_grants_per_day": MAX_REWARDED_GRANTS_PER_DAY,
+                "max_user_message_chars": MAX_USER_MESSAGE_CHARS,
+                "recent_messages_limit": RECENT_MESSAGES_LIMIT,
+            }

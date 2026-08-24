@@ -77,6 +77,11 @@ async def readiness_check(
     openai_ready = False
     deepseek_ready = False
     smtp_ready = bool(settings.SMTP_HOST and settings.SMTP_USER)
+    revenuecat_ready = bool(
+        settings.REVENUECAT_WEBHOOK_SECRET
+        and settings.REVENUECAT_WEBHOOK_SECRET.strip()
+        and "YOUR_SECRET_KEY_HERE" not in settings.REVENUECAT_WEBHOOK_SECRET
+    )
 
     try:
         config = await get_system_config(db)
@@ -104,4 +109,5 @@ async def readiness_check(
             "deepseek": deepseek_ready,
         },
         "smtp_configured": smtp_ready,
+        "revenuecat_webhook_configured": revenuecat_ready,
     }

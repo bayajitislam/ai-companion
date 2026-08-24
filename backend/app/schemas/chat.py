@@ -23,7 +23,7 @@ class ConversationResponse(BaseModel):
 
 
 class MessageCreate(BaseModel):
-    content: str = Field(..., max_length=2000)
+    content: str = Field(..., max_length=10000)
     idempotency_key: Optional[str] = None
 
 

@@ -1,13 +1,18 @@
 # 📘 System Architecture & Developer Handover Guide
 ## Lashara — Anime AI Characters Platform
 
+> **Target Version:** V1.0.0 (Release QA Complete)  
+> **Source of Truth:** Codebase (`backend/`, `admin/`, `lashara/`)  
+> **Database Revision:** Alembic Revision 027
+
 ---
 
 ## 📌 Executive Overview
 
-**Lashara — Anime AI Characters** is a production-ready, full-stack AI companion platform featuring **Lashara** (a romantic, flirty girlfriend-type anime character) as the featured guest companion. 
-
-This document serves as the **master handover documentation** for human developers, DevOps engineers, and AI coding assistants working on this repository.
+**Lashara — Anime AI Characters** (`com.lashara.ai`) is a hardened, production-ready full-stack AI companion platform featuring:
+- **FastAPI Async Backend**: High-throughput REST and streaming WebSocket API with multi-provider AI gateway, RevenueCat webhook processor, and SlowAPI rate limiting.
+- **Admin Control Vault**: Next.js 15 App Router dashboard with live telemetry, model cost accounting, character approval queue, and IP defense.
+- **Lashara Flutter Mobile App**: Cross-platform client for iOS & Android with dark glassmorphic UI, Riverpod state management, Dio networking, and WebSocket streaming chat.
 
 ---
 
@@ -15,91 +20,57 @@ This document serves as the **master handover documentation** for human develope
 
 ```text
 ai-companion/
-├── admin/                         # Next.js 15 Admin Dashboard App Router
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── page.tsx           # LuxAuto Dark Glassmorphic Dashboard
-│   │   │   ├── config/page.tsx    # Remote Security & Config Vault UI
-│   │   │   ├── characters/page.tsx# AI Character Catalog Management
-│   │   │   ├── users/page.tsx     # User & VIP Membership Management
-│   │   │   └── logs/page.tsx      # System Error & Audit Logs
-│   │   ├── components/            # UI Glass Cards, Switches, Skeletons
-│   │   └── lib/api.ts             # Axios API Client & TypeScript Types
-│   ├── package.json
-│   └── next.config.ts
-├── backend/                       # FastAPI Python 3.14 Async Backend
+├── backend/                       # FastAPI Python 3.11+ Async Backend
 │   ├── app/
-│   │   ├── api/v1/endpoints/
-│   │   │   └── admin/             # Analytics, Config, Characters, Funnels
-│   │   ├── core/                  # Security JWT, Config, Env Helper
-│   │   ├── models/                # SQLAlchemy Async Database Models
-│   │   ├── schemas/               # Pydantic V2 Request/Response Models
-│   │   └── services/              # Gemini AI Service, Audit Logs, IP Guard
-│   ├── tests/                     # Async Pytest Integration Test Suite (58 Tests)
-│   ├── .env                       # Environment Secret Variables (Source of Truth)
-│   └── pytest.ini
-├── docs/                          # Master Technical Documentation
-│   └── SYSTEM_GUIDE.md
-└── mobile/                        # Flutter V1 Cross-Platform Mobile App (Planned)
+│   │   ├── api/v1/endpoints/      # 14 Router Modules (/health, /auth, /guest, /me, /characters, etc.)
+│   │   ├── core/                  # Security, Argon2id, JWT, IP Guard, Settings
+│   │   ├── models/                # SQLAlchemy 2.x Database Models
+│   │   ├── schemas/               # Pydantic V2 Request & Response Schemas
+│   │   └── services/              # AI Gateway, PaymentService, FCMService, AuditService
+│   ├── tests/                     # 236 Pytest Unit & Integration Tests (100% Passing)
+│   ├── alembic/                   # Database Migrations (Revision 001 - 027)
+│   └── scripts/                   # Migration verification and backup scripts
+├── admin/                         # Next.js 15+ Admin Dashboard (App Router)
+│   ├── src/app/                   # App Router Pages (dashboard, config, characters, users, logs)
+│   └── src/components/            # Dark glassmorphic components, live header clock
+├── docs/                          # Authoritative System Documentation & Decision Records
+├── AGENTS.md                      # Mandatory AI Agent Engineering Constitution
+└── README.md                      # Root documentation and quickstart
+
+lashara/                           # Flutter 3.27+ Cross-Platform Mobile Client
+├── lib/
+│   ├── config/                    # Routes, Theme, AppPalette
+│   ├── core/                      # Dio client, AuthStorage, UserProvider, RevenueCatService, FCM
+│   └── features/                  # Auth, Splash, Home, Chats, Premium, Profile, Favorites, Create
+└── test/                          # Flutter unit & widget tests
 ```
 
 ---
 
-## 🔒 Environment & Configuration Architecture
+## 🔒 Configuration & Secrets Management
 
-### 1. Pure `.env` File Engine (Zero DB Secrets Rule)
-- **Source of Truth**: 100% of provider API keys, Google Client IDs, SMTP passwords, and CDN credentials are stored in `backend/.env`.
-- **Zero Secrets in PostgreSQL**: No secrets or API keys are written to PostgreSQL database tables. Legacy secret columns in `app_config` table are set to `NULL`.
-- **Dynamic Real-Time Parsing**: `GET /api/v1/admin/config` parses `backend/.env` directly on every request (`dotenv_values(".env")`). Manual changes to `.env` reflect on the Admin Dashboard instantly without restarting `uvicorn`.
-- **Admin UI Sync**: When updating keys in the Admin UI (`/config`), `update_env_variable()` writes the key directly into `backend/.env` and reloads runtime settings.
+- **Zero DB Secrets Rule**: 100% of provider API keys, Google Client IDs, SMTP passwords, and RevenueCat webhook secrets remain strictly server-side in `backend/.env`.
+- **Dynamic Configuration Sync**: Remote app config (`/api/v1/config/app`) exposes safe public parameters (ad frequency, guest limit, kill switch) without leaking backend secrets.
+- **Admin Env Inspector**: `/api/v1/admin/config/env-status` returns boolean flags indicating whether required production secrets are configured without exposing their raw values.
 
 ---
 
-## 📊 Admin Dashboard Features & UI Guidelines
+## 🧪 Verification & QA Commands
 
-1. **LuxAuto Dark Glassmorphic Design**:
-   - Dark background: `#0B0C11`
-   - Translucent glass cards: `backdrop-blur-xl bg-[#13141F]/80 border border-white/[0.08]`
-   - Golden radial glows & golden inline SVG sparklines (`#F59E0B`)
+```bash
+# 1. Backend Pytest Suite (236 tests)
+cd backend
+.\.venv\Scripts\pytest -v
 
-2. **Header Bar**:
-   - **Real-Time Clock**: Live ticking clock updating every second (`HH:MM:SS AM/PM`).
-   - **Super User Badge**: Golden crown badge (`👑 Super User`).
+# 2. Database Migration Verification
+.\.venv\Scripts\python scripts/verify_migrations.py
 
-3. **Live Analytics & Trends (`GET /api/v1/admin/analytics/trends`)**:
-   - Time-series data points aggregated directly from PostgreSQL `users`, `guest_sessions`, and `messages` tables.
-   - Interactive acquisition growth chart with fluid cursor tracking and hover callout overlays.
+# 3. Flutter Analysis and Tests
+cd ../lashara
+flutter analyze
+flutter test
 
-4. **Guest Conversion Funnel & 2x2 Grid**:
-   - 4-stage stepper: `Step 1 Visitors ➔ Step 2 Chat ➔ Step 3 Gate ➔ Step 4 Account Created`.
-   - 2x2 Grid stats: `Today`, `7 Days`, `30 Days`, `Trial Replies`.
-
-5. **Dedicated Guest Sessions Tab (`/users`)**:
-   - Displays all anonymous guest trial sessions alongside registered accounts.
-
----
-
-## 🧪 Testing & Quality Assurance
-
-- **Backend Pytest Integration Suite**:
-  ```bash
-  cd backend
-  .venv\Scripts\python.exe -m pytest
-  ```
-  *Result*: **`58 passed in ~6.5s`** (100% clean).
-
-- **Next.js Production Static Build**:
-  ```bash
-  cd admin
-  npx next build
-  ```
-  *Result*: **`11/11 static pages compiled 100% clean`**.
-
----
-
-## 📜 Mandatory Git & Contribution Rules
-
-1. **Author Identity**: `Bayajit Islam <realbayajitislam@gmail.com>`
-2. **Commit Permission**: **NEVER** run `git commit` or `git push` without explicit user permission.
-3. **Mobile Scope**: Do **NOT** stage or commit files inside `mobile/` unless specifically instructed by the user.
-4. **FastAPI Authority**: FastAPI is the source of truth for all business logic, quotas, security, and authorization.
+# 4. Admin Production Static Build
+cd ../ai-companion/admin
+npm run build
+```

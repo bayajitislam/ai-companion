@@ -115,9 +115,18 @@ async def websocket_chat_endpoint(
             if not user_text:
                 continue
 
-            if len(user_text) > 2000:
+            from app.core.conversation_policy import (
+                ConversationUsagePolicy,
+                MAX_USER_MESSAGE_CHARS,
+                RECENT_MESSAGES_LIMIT,
+            )
+
+            if len(user_text) > MAX_USER_MESSAGE_CHARS:
                 await websocket.send_json(
-                    {"type": "error", "message": "Message content exceeds maximum length of 2000 characters."}
+                    {
+                        "type": "error",
+                        "message": f"Message content exceeds maximum length of {MAX_USER_MESSAGE_CHARS} characters.",
+                    }
                 )
                 continue
 
@@ -182,18 +191,23 @@ async def websocket_chat_endpoint(
                 .order_by(Message.created_at.asc())
             )
             past_messages = history_result.scalars().all()
+            recent_past = past_messages[:-1]
             message_history = [
                 {"sender": m.sender, "content": m.content}
-                for m in past_messages[:-1]
+                for m in recent_past[-RECENT_MESSAGES_LIMIT:]
             ]
 
-            # Route AI Provider and Model based on user tier (VIP Premium vs Free)
-            if not auth_context.is_guest and auth_context.user.is_premium:
+            # Route AI Provider, Model, and Token Caps based on user tier (VIP vs Free / Guest)
+            is_vip = not auth_context.is_guest and getattr(auth_context.user, "is_premium", False)
+            tier_policy = ConversationUsagePolicy.get_tier_policy(is_vip, config)
+            max_output_tokens = tier_policy["max_output_tokens"]
+
+            if is_vip:
                 provider = config.vip_user_provider or "gemini"
-                model_name = config.vip_user_model or "gemini-2.5-flash"
+                model_name = config.vip_user_model or "gemini-3.6-flash"
             else:
                 provider = config.free_user_provider or "gemini"
-                model_name = config.free_user_model or "gemini-2.5-flash"
+                model_name = config.free_user_model or "gemini-3.6-flash"
 
             # Build personalized system prompt with user context
             user_display_name = "friend" if auth_context.is_guest else (auth_context.user.full_name or auth_context.user.email or "friend")
@@ -215,6 +229,7 @@ async def websocket_chat_endpoint(
                     user_message=user_text,
                     memory_summary=conv.summary,
                     config=config,
+                    max_output_tokens=max_output_tokens,
                 ):
                     full_chunks.append(chunk)
                     await websocket.send_json({"type": "chunk", "content": chunk})

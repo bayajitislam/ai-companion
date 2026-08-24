@@ -80,3 +80,13 @@ async def test_fcm_device_token_registration_and_admin_campaign(client: AsyncCli
     analytics = res.json()
     assert analytics["total_campaigns"] >= 1
     assert analytics["total_clicks"] >= 1
+
+    # 8. User Logout Token Removal
+    res = await client.delete(
+        "/api/v1/me/device-token",
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+    assert res.status_code == 200
+    await db_session.refresh(user)
+    assert user.fcm_token is None
+

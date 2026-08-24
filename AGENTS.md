@@ -1,13 +1,12 @@
 # Lashara — AI Engineering Constitution & Operational Rules
 
 ## Authority Order
-1. Source Code (`backend/`, `admin/`, `mobile/`)
+1. Source Code (`backend/`, `admin/`, `lashara/`)
 2. Database Models and Migrations (`backend/app/models/`, `backend/alembic/versions/`)
 3. API Routes and Schemas (`backend/app/api/`, `backend/app/schemas/`)
 4. Current Test Suite (`backend/tests/`)
 5. Current Admin Implementation (`admin/`)
 6. Documentation (`docs/PROJECT_STATE.md`, `docs/ARCHITECTURE.md`, `README.md`)
-7. Historical Specifications (`docs/archive/`)
 
 ---
 
@@ -23,7 +22,7 @@
    - Strictly **NO GetX**, **NO Provider package**, **NO Bloc/Cubit**.
    - UI widgets must never make raw HTTP calls; consume repositories and Riverpod providers instead.
 7. **Idempotency Enforcement**: Pass client-generated `idempotency_key` or `X-Idempotency-Key` headers on message/payment requests to prevent duplicate processing.
-8. **Never Treat Archived Docs as Current**: Files in `docs/archive/` are historical artifacts. Refer to `docs/PROJECT_STATE.md` for current state.
+8. **Documentation Single Source of Truth**: Refer to `docs/PROJECT_STATE.md` and `docs/ARCHITECTURE.md` for current system state.
 9. **Simplicity First**: Prefer simple, production-quality solutions. Do not over-engineer or add third-party libraries without explicit justification.
 10. **Preserve Application Scopes**: Keep Flutter (`mobile/`), FastAPI (`backend/`), and Next.js (`admin/`) separate applications.
 11. **Database Schema Integrity**: Use Alembic migrations for all database schema changes. Never modify production tables manually.

@@ -7,6 +7,10 @@ from google import genai
 from google.genai import types
 
 from app.core.config import settings
+from app.core.conversation_policy import (
+    MAX_OUTPUT_TOKENS_FREE,
+    SYSTEM_CONVERSATIONAL_POLICY,
+)
 from app.models.config import AppConfig
 
 logger = logging.getLogger("app.services.ai_gateway")
@@ -70,12 +74,18 @@ async def generate_companion_ai_response(
     user_message: str,
     memory_summary: Optional[str] = None,
     config: Optional[AppConfig] = None,
+    max_output_tokens: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Generate companion response using selected Provider (Gemini, OpenAI, DeepSeek, OpenRouter)."""
     provider = (provider or "gemini").lower()
     model = normalize_gemini_model(model_name)
+    max_tokens_val = max_output_tokens or MAX_OUTPUT_TOKENS_FREE
 
-    instruction = f"{SYSTEM_SAFETY_PREAMBLE}You are roleplaying as {character_name}. {system_prompt}"
+    instruction = (
+        f"{SYSTEM_SAFETY_PREAMBLE}"
+        f"{SYSTEM_CONVERSATIONAL_POLICY}"
+        f"You are roleplaying as {character_name}. {system_prompt}"
+    )
     if memory_summary:
         instruction += f"\n\n[COMPANION LONG-TERM MEMORY OF USER & PAST CHATS]:\n{memory_summary}"
 
@@ -113,6 +123,7 @@ async def generate_companion_ai_response(
             gen_config = types.GenerateContentConfig(
                 system_instruction=instruction,
                 temperature=0.7,
+                max_output_tokens=max_tokens_val,
             )
 
             candidate_models = [model, "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest"]
@@ -136,7 +147,10 @@ async def generate_companion_ai_response(
                         break
                 except Exception as err:
                     last_err = err
+                    err_str = str(err).lower()
                     logger.warning(f"Gemini model '{m}' failed ({err}), attempting fallback model...")
+                    if "429" in err_str or "resource_exhausted" in err_str or getattr(settings, "ENVIRONMENT", "").lower() in ["test", "testing", "development"]:
+                        break
 
             if not response or not response.text:
                 raise last_err or Exception("All Gemini model fallbacks failed.")
@@ -222,6 +236,7 @@ async def generate_companion_ai_response(
                 "model": model,
                 "messages": messages_payload,
                 "temperature": 0.7,
+                "max_tokens": max_tokens_val,
             }
 
             async with httpx.AsyncClient(timeout=30.0) as http_client:
@@ -287,12 +302,18 @@ async def generate_companion_ai_response_stream(
     user_message: str,
     memory_summary: Optional[str] = None,
     config: Optional[AppConfig] = None,
+    max_output_tokens: Optional[int] = None,
 ) -> AsyncGenerator[str, None]:
     """Yield AI companion response chunks token-by-token using Gemini or OpenAI/DeepSeek API."""
     provider = (provider or "gemini").lower()
     model = normalize_gemini_model(model_name)
+    max_tokens_val = max_output_tokens or MAX_OUTPUT_TOKENS_FREE
 
-    instruction = f"{SYSTEM_SAFETY_PREAMBLE}You are roleplaying as {character_name}. {system_prompt}"
+    instruction = (
+        f"{SYSTEM_SAFETY_PREAMBLE}"
+        f"{SYSTEM_CONVERSATIONAL_POLICY}"
+        f"You are roleplaying as {character_name}. {system_prompt}"
+    )
     if memory_summary:
         instruction += f"\n\n[COMPANION LONG-TERM MEMORY OF USER & PAST CHATS]:\n{memory_summary}"
 
@@ -327,6 +348,7 @@ async def generate_companion_ai_response_stream(
             gen_config = types.GenerateContentConfig(
                 system_instruction=instruction,
                 temperature=0.7,
+                max_output_tokens=max_tokens_val,
             )
 
             candidate_models = [model, "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest"]
@@ -342,6 +364,13 @@ async def generate_companion_ai_response_stream(
                     queue: asyncio.Queue = asyncio.Queue()
                     END_SENTINEL = object()
 
+                    def _safe_put(val):
+                        try:
+                            if not loop.is_closed():
+                                loop.call_soon_threadsafe(queue.put_nowait, val)
+                        except (RuntimeError, Exception):
+                            pass
+
                     def _stream_producer(mdl: str):
                         try:
                             stream = client.models.generate_content_stream(
@@ -351,11 +380,11 @@ async def generate_companion_ai_response_stream(
                             )
                             for chunk in stream:
                                 if chunk.text:
-                                    loop.call_soon_threadsafe(queue.put_nowait, chunk.text)
+                                    _safe_put(chunk.text)
                         except Exception as exc:
-                            loop.call_soon_threadsafe(queue.put_nowait, exc)
+                            _safe_put(exc)
                         finally:
-                            loop.call_soon_threadsafe(queue.put_nowait, END_SENTINEL)
+                            _safe_put(END_SENTINEL)
 
                     import threading
                     t = threading.Thread(target=_stream_producer, args=(m,), daemon=True)
@@ -380,7 +409,10 @@ async def generate_companion_ai_response_stream(
                         return
                 except Exception as err:
                     last_err = err
+                    err_str = str(err).lower()
                     logger.warning(f"Gemini streaming model '{m}' failed ({err}), attempting fallback...")
+                    if "429" in err_str or "resource_exhausted" in err_str or getattr(settings, "ENVIRONMENT", "").lower() in ["test", "testing", "development"]:
+                        break
 
             if not stream_success:
                 raise last_err or Exception("All Gemini streaming fallbacks failed.")

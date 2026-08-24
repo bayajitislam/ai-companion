@@ -88,7 +88,22 @@ async def send_fcm_notification(
             logger.info(f"[LIVE FCM DISPATCH SUCCESS] Token ...{fcm_token[-8:]} — Response ID: {response}")
             return True
         except Exception as e:
-            logger.error(f"[FCM DISPATCH ERROR] Failed sending to token ...{fcm_token[-8:]}: {e}")
+            err_msg = str(e)
+            logger.warning(f"[FCM DISPATCH FAILED] Token ...{fcm_token[-8:]}: {err_msg}")
+            # If the token is no longer registered, invalid, or belongs to an uninstalled app, prune it from DB
+            if any(k in err_msg for k in ("NotRegistered", "not-found", "invalid-argument", "SenderIdMismatch", "registration-token-not-registered")):
+                try:
+                    from app.db.session import AsyncSessionLocal
+                    from app.models.user import User
+                    from sqlalchemy import update
+                    async with AsyncSessionLocal() as db_session:
+                        await db_session.execute(
+                            update(User).where(User.fcm_token == fcm_token).values(fcm_token=None)
+                        )
+                        await db_session.commit()
+                        logger.info(f"[FCM AUTO-PRUNE] Cleared invalid token ...{fcm_token[-8:]} from database.")
+                except Exception as prune_err:
+                    logger.debug(f"[FCM AUTO-PRUNE ERROR] Could not clear token: {prune_err}")
             return False
     else:
         logger.info(f"[SIMULATED FCM DISPATCH] Token ...{fcm_token[-8:]}: title='{title}'")

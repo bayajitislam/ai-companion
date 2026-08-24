@@ -1,66 +1,109 @@
-# Lashara — Anime AI Companions Platform
+# Lashara — Anime AI Characters Platform
 
 > **Tagline:** *Meet someone worth talking to.*
 
-Lashara is a high-performance, multi-platform AI anime companion ecosystem featuring a **FastAPI backend**, **Next.js Admin Control Panel**, and **Flutter Cross-Platform Mobile Application**.
+Lashara is a production-hardened, high-performance anime AI companion platform consisting of an asynchronous **FastAPI backend**, an enterprise **Next.js 15 Admin Vault**, and a cross-platform **Flutter mobile application**.
 
 ---
 
-## 🏗️ Architecture & Project Structure
+## 🏗️ Architecture & Repository Structure
 
 ```text
 ai-companion/
-├── backend/       # FastAPI REST API, WebSocket Server, SQLAlchemy 2.x & Alembic
-├── admin/         # Next.js 15+ (App Router) Admin Operator Vault
-├── mobile/        # Lashara Flutter 3.27+ Mobile App (com.lashara.ai)
-├── docs/          # Project source-of-truth documentation
-├── AGENTS.md      # Permanent AI engineering rules and authority order
-└── README.md      # Root documentation directory
+├── backend/       # FastAPI REST API & WebSocket server (SQLAlchemy 2.x, Alembic, Pydantic v2)
+├── admin/         # Next.js 15+ (App Router) Admin Operator Vault (TypeScript, TailwindCSS)
+├── docs/          # Authoritative system documentation & architecture decision records
+├── AGENTS.md      # Permanent AI engineering rules, authority hierarchy & trust boundaries
+└── README.md      # Project overview and quickstart guide
+
+lashara/ (mobile)  # Flutter 3.27+ Cross-Platform Mobile Client (com.lashara.ai, Riverpod 2.6, Dio 5.7)
 ```
 
 ---
 
-## 📖 Documentation Directory
+## 💻 Technology Stack
 
-- [`AGENTS.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/AGENTS.md) — Mandatory AI engineering rules & authority hierarchy.
-- [`docs/PROJECT_STATE.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/PROJECT_STATE.md) — Single source of truth for current project state & active milestones.
-- [`docs/API_CONTRACT.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/API_CONTRACT.md) — Complete `/api/v1` endpoint specification.
-- [`docs/developer_integration_guide.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/developer_integration_guide.md) — Integration setup & environment guide.
-- [`docs/DEPLOYMENT.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/DEPLOYMENT.md) — Docker Compose & production deployment guide.
+| Layer | Technologies | Primary Capabilities |
+|---|---|---|
+| **Backend** | Python 3.11+, FastAPI, SQLAlchemy 2.x, Alembic, Pydantic v2, SlowAPI, Uvicorn | High-throughput async REST & WebSocket, AI Gateway, RevenueCat Webhook validation, Alembic migrations |
+| **Admin** | Next.js 15+ (App Router), React 19, TypeScript, TailwindCSS | Real-time telemetry, model cost accounting, character approval queue, IP defense ban manager, kill switch |
+| **Mobile** | Flutter 3.27+, Dart, Riverpod 2.6, Dio 5.7, GoRouter, `purchases_flutter`, FCM | Dark glassmorphic theme, MVVM + Repository, WebSocket token streaming, secure auth token storage |
+| **Database** | PostgreSQL 17 / SQLite (Dev/Test) | Row-level locking for quotas, Alembic revision 027, transaction logs |
+| **AI Gateway** | Google Gemini 2.5 Flash (Primary), OpenAI GPT-4o-mini (Fallback) | Token accounting, cost tracking, kill-switch safety, server-authoritative provider selection |
+| **Monetization** | RevenueCat SDK & Authenticated Webhook | Server-authoritative VIP entitlement, SKU whitelisting, idempotent subscription lifecycle |
 
 ---
 
 ## 🚀 Core Capabilities
 
-- **1-Click Guest Trial Chat**: Instant trial session without registration, guarded by IP rate limiters & guest session attribution.
-- **Real-Time WebSocket Chat**: Token-by-token streaming AI chat responses (`/api/v1/ws/conversations/{id}`).
-- **Multi-Provider AI Gateway**: Intelligent dynamic fallback between Google Gemini and OpenAI with production safety guards.
-- **Admin Operator Vault**: Real-time telemetry, model cost reporting, IP banning, character catalog control, and kill-switches.
-- **Lashara Mobile App**: Dark glassmorphic theme, Riverpod state management, and Dio networking.
+- **1-Click Guest Trial Chat**: Instant guest trial session with featured companion guarded by IP rate limits and guest conversion tracking.
+- **Real-Time WebSocket Streaming**: Token-by-token streaming AI chat responses (`/api/v1/ws/conversations/{id}`).
+- **Multi-Provider AI Gateway**: Intelligent dynamic fallback between Gemini and OpenAI with production kill switch and daily capacity enforcement.
+- **RevenueCat Server-Authoritative VIP**: Complete subscription lifecycle (purchase, renewal, cancellation grace period, refund/billing issue revocation).
+- **Admin Control Vault**: Live user management, character catalog moderation, prompt safety inspection, IP defense, and revenue analytics.
 
 ---
 
-## 💻 Tech Stack
+## ⚡ Quick Start & Development
 
-| Layer | Technologies |
-|---|---|
-| **Backend** | Python 3.11+, FastAPI, SQLAlchemy 2.x, Alembic, Pydantic v2, SlowAPI, Uvicorn |
-| **Admin** | Next.js 15+ (App Router), React, TypeScript, TailwindCSS |
-| **Mobile** | Flutter 3.27+, Dart, Riverpod 2.6, Dio 5.7, WebSocket (`web_socket_channel`), GoRouter |
-| **Database** | PostgreSQL 17 / SQLite (Development) |
-| **AI Providers** | Google Gemini (Primary), OpenAI / OpenRouter (Multi-Provider Fallback) |
-
----
-
-## ⚡ Quick Start with Docker Compose
-
-Ensure Docker is running, then launch all services with a single command:
-
+### 1. Backend Service
 ```bash
-docker compose up -d --build
+cd backend
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+API Documentation: `http://localhost:8000/docs` | Health Probe: `http://localhost:8000/api/v1/health`
+
+### 2. Admin Control Vault
+```bash
+cd admin
+npm install
+npm run dev
+```
+Admin Dashboard: `http://localhost:3000`
+
+### 3. Flutter Mobile Application
+```bash
+cd ../lashara
+flutter pub get
+flutter run
 ```
 
-Services will start at:
-- **Backend API**: `http://localhost:8000` (Docs at `http://localhost:8000/docs`)
-- **Admin Dashboard**: `http://localhost:3000`
-- **PostgreSQL**: `localhost:5432`
+---
+
+## 🧪 Testing & Verification
+
+Run the full verification suite across all layers:
+
+```bash
+# 1. Backend Pytests (236 tests, 100% passing)
+cd backend
+.\.venv\Scripts\pytest -v
+
+# 2. Database Migration Verification (Revision 027)
+.\.venv\Scripts\python scripts/verify_migrations.py
+
+# 3. Flutter Analyze & Unit/Widget Tests
+cd ../lashara
+flutter analyze
+flutter test
+
+# 4. Admin Production Build
+cd ../ai-companion/admin
+npm run build
+```
+
+---
+
+## 📖 Key Documentation
+
+- [`docs/PROJECT_STATE.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/PROJECT_STATE.md) — Current V1 release status, verified test metrics & milestone log.
+- [`docs/ARCHITECTURE.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/ARCHITECTURE.md) — Complete full-stack system architecture, trust boundaries & component interaction.
+- [`docs/API_CONTRACT.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/API_CONTRACT.md) — Comprehensive `/api/v1` REST, WebSocket & Webhook endpoint contract.
+- [`docs/DATABASE.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/DATABASE.md) — Database schema, Alembic migration 027, index design & models.
+- [`docs/DESIGN_SYSTEM.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/DESIGN_SYSTEM.md) — Mobile glassmorphism design tokens & Admin LuxAuto dark theme.
+- [`docs/DEPLOYMENT.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/DEPLOYMENT.md) — Production Docker Compose, environment configuration & secrets guide.
+- [`docs/REVENUECAT_SETUP.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/docs/REVENUECAT_SETUP.md) — RevenueCat IAP configuration and server-authoritative webhook trust model.
+- [`AGENTS.md`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/AGENTS.md) — Mandatory AI agent engineering rules and authority order.

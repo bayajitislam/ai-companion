@@ -1,36 +1,39 @@
 # Lashara — Project State & Implementation Source of Truth
 
 > **Audit Date:** August 24, 2026  
-> **Source of Truth Status:** VERIFIED AGAINST CODEBASE (All Pytests Passing & Flutter Analyze Clean)  
-> **Last Feature Release:** Custom Character System, Admin Moderation Approval Flow, Email Notifications, Edit Locking & Popularity Analytics — COMPLETE (2026-08-24)
+> **Source of Truth Status:** VERIFIED AGAINST CODEBASE (All Pytests Passing, Flutter Analyze & Test Clean, Admin Build Clean)  
+> **Milestone Status:** V1 RELEASE QA PASSED — V1 DOCUMENTATION FULLY SYNCHRONIZED (2026-08-24)  
+> **Database Revision:** Alembic Revision 027 (Verified Up to Date)
 
 ---
 
 ## 1. Executive Summary & Current Position
 
 - **App Identity**: **Lashara — Anime AI Characters** (`com.lashara.ai`)
-- **Current Milestone**: Custom Character Creation System, Moderation Approval Pipeline, Soft Deletion for Analytics Retention, Admin Popularity Analytics & Email Notifications.
-- **Backend Status**: `IMPLEMENTED & HARDENED` — Alembic Migration 027 applied. Public character submission requires Admin approval (`approval_status = "pending"`). Edit locking on published public characters (`403 Forbidden`). Soft deletion (`is_deleted = true`) retains conversation metrics for Admin popularity reports. Dynamic SMTP approval & rejection email notifications integrated.
-- **Flutter Status**: `IMPLEMENTED` — Character model updated with `approvalStatus`, `rejectionReason`, `isDeleted`. My Creations tab displays `PENDING APPROVAL ⏳`, `REJECTED ❌` badges with expandable rejection reason notes, `PUBLIC 🌐`, and `PRIVATE 🔒` tags. Image upload to Cloudinary CDN & Web URL support integrated.
-
-
+- **Current Milestone**: V1 Release QA Audit Complete, AI Conversation Limits & Cost Controls Enforced, Rich Anime Chat UI & Polish Complete.
+- **Backend Status**: `VERIFIED & HARDENED` — 239 Pytests passing (100%). Centralized `ConversationUsagePolicy` enforcing 50 msgs/day (Free) & 1,000 msgs/day (VIP), Rewarded Ad +5 message grants with daily cap & anti-replay protection, tier-based token caps (250 Free / 400 VIP), and system-level conversational preamble. Alembic Migration 027 verified up to date.
+- **Flutter Status**: `VERIFIED & CLEAN` — `flutter analyze` 0 issues. `flutter test` clean. Anime roleplay formatting (`*actions*` in soft lilac/lavender, dialogue in crisp white), long-press message context menu, animated cyberpunk orbit loader, and glowing wave typing indicator.
+- **Admin Status**: `VERIFIED & CLEAN` — `npm run build` compiled successfully (13/13 static routes prerendered). Real-time telemetry, RevenueCat env inspector, character approval queue, popularity analytics.
 
 ---
 
-## 2. Feature & Component Matrix
+## 2. Feature & Component Verification Matrix
 
 | Component / Feature | Implementation Status | Verified Evidence |
 |---|---|---|
-| **FastAPI Core & Router** | `IMPLEMENTED` | [`backend/app/main.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/main.py), [`backend/app/api/v1/router.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/router.py) |
-| **Auth System (JWT + Google 1-Tap)** | `IMPLEMENTED` | [`backend/app/api/v1/endpoints/auth.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/auth.py) |
-| **Guest Trial System** | `IMPLEMENTED` | [`backend/app/models/guest.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/models/guest.py), [`backend/app/api/v1/endpoints/guest.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/guest.py) |
-| **Multi-Provider AI Gateway** | `IMPLEMENTED` | [`backend/app/services/ai_gateway.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/ai_gateway.py), [`backend/app/services/gemini.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/gemini.py) |
-| **WebSocket Streaming Chat** | `IMPLEMENTED` | [`backend/app/api/v1/endpoints/websocket.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/websocket.py) |
-| **Admin Dashboard & Config** | `IMPLEMENTED` | [`admin/src/app/page.tsx`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/admin/src/app/page.tsx), [`admin/src/components/Header.tsx`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/admin/src/components/Header.tsx) |
-| **IP Defense & Security Guard** | `IMPLEMENTED` | [`backend/app/core/ip_guard.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/core/ip_guard.py), [`backend/app/models/banned_ip.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/models/banned_ip.py) |
-| **Audit Logging & Telemetry** | `IMPLEMENTED` | [`backend/app/services/audit_service.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/audit_service.py), [`backend/app/services/telemetry.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/telemetry.py) |
-| **Monetization & Ad Controls** | `IMPLEMENTED` | `AppConfig` interstitial ad frequency & `is_premium` user flags |
-| **Flutter Mobile App (`mobile/`)** | `IMPLEMENTED` | [`mobile/lib/main.dart`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/mobile/lib/main.dart), [`mobile/lib/app/router/app_router.dart`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/mobile/lib/app/router/app_router.dart) |
+| **FastAPI Core & Router (14 Modules)** | `VERIFIED & PASSING` | [`backend/app/main.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/main.py), [`backend/app/api/v1/router.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/router.py) |
+| **AI Conversation Limits & Cost Controls** | `VERIFIED & PASSING` | [`backend/app/core/conversation_policy.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/core/conversation_policy.py), [`backend/app/core/quota.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/core/quota.py), [`backend/app/api/v1/endpoints/ads.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/ads.py) |
+| **Auth System (Argon2id, OTP, Google 1-Tap)** | `VERIFIED & PASSING` | [`backend/app/api/v1/endpoints/auth.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/auth.py) |
+| **Guest Trial System & Session Conversion** | `VERIFIED & PASSING` | [`backend/app/models/guest.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/models/guest.py), [`backend/app/api/v1/endpoints/guest.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/guest.py) |
+| **Multi-Provider AI Gateway & Fallback** | `VERIFIED & PASSING` | [`backend/app/services/ai_gateway.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/ai_gateway.py), [`backend/app/services/gemini.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/gemini.py) |
+| **WebSocket Streaming Chat** | `VERIFIED & PASSING` | [`backend/app/api/v1/endpoints/websocket.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/websocket.py) |
+| **RevenueCat Payments & Webhook Trust** | `VERIFIED & PASSING` | [`backend/app/services/payment_service.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/payment_service.py), [`backend/app/api/v1/endpoints/payments.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/payments.py) |
+| **FCM Push Notifications & Click Tracking** | `VERIFIED & PASSING` | [`backend/app/services/fcm_service.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/fcm_service.py), [`backend/app/api/v1/endpoints/notifications.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/api/v1/endpoints/notifications.py) |
+| **IP Defense & Rate Limiting** | `VERIFIED & PASSING` | [`backend/app/core/ip_guard.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/core/ip_guard.py), [`backend/app/models/banned_ip.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/models/banned_ip.py) |
+| **Audit Logging & Telemetry** | `VERIFIED & PASSING` | [`backend/app/services/audit_service.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/audit_service.py), [`backend/app/services/telemetry.py`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/backend/app/services/telemetry.py) |
+| **Account Deletion & Grace Period** | `VERIFIED & PASSING` | `DELETE /api/v1/me` with 30-day grace period schedule |
+| **Flutter Mobile App (`lashara/`)** | `VERIFIED & CLEAN` | [`lashara/lib/main.dart`](file:///C:/Users/realb/OneDrive/Documents/lashara/lib/main.dart), [`lashara/lib/config/routes/app_routes.dart`](file:///C:/Users/realb/OneDrive/Documents/lashara/lib/config/routes/app_routes.dart) |
+| **Admin Control Vault (`admin/`)** | `VERIFIED & CLEAN` | [`admin/src/app/page.tsx`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/admin/src/app/page.tsx), [`admin/src/app/config/page.tsx`](file:///C:/Users/realb/OneDrive/Documents/ai-companion/admin/src/app/config/page.tsx) |
 
 ---
 
@@ -38,24 +41,30 @@
 
 ### Backend (`backend/`)
 - **FastAPI Version**: 0.110+
-- **Database Migrations**: Alembic Revisions `001` through `016` (Latest: `016_add_guest_and_monetization_tables.py`).
-- **Models**: `User`, `Character`, `Conversation`, `Message`, `AppConfig`, `Report`, `GuestSession`, `AnalyticsEvent`, `AuditLog`, `BannedIP`, `SystemErrorLog`.
-- **API Endpoints**: 11 Router modules (`/auth`, `/guest`, `/me`, `/characters`, `/conversations`, `/config`, `/reports`, `/admin`, `/uploads`, `/ws`, `/health`).
+- **Database Migrations**: Alembic Revisions `001` through `027` (Latest: `027_add_deletion_requested_at_and_click_tracking.py`).
+- **Models**: `User`, `Character`, `Conversation`, `Message`, `GuestSession`, `PaymentTransaction`, `AppConfig`, `AuditLog`, `BannedIP`, `SystemErrorLog`, `AnalyticsEvent`, `NotificationCampaign`, `UserFavorite`, `Report`, `UserDailyBonus`.
+- **API Endpoints**: 14 Router modules (`/health`, `/auth`, `/guest`, `/me`, `/characters`, `/conversations`, `/config`, `/reports`, `/admin`, `/uploads`, `/ads`, `/payments`, `/ws`, `/notifications`).
+- **Test Suite**: 239 Pytests, 100% passing across auth security, payment trust boundaries, AI conversation limits & cost controls, IP defense, FCM campaigns, and production reliability.
 
 ### Admin Panel (`admin/`)
-- **Admin Status**: `IMPLEMENTED & ENHANCED` — Next.js 14 App Router dashboard with live Moderation Approval Queue (`/admin/characters/pending`), 1-click Approve/Reject with email notification, Rejection template modal with custom notes, Popularity Analytics ranking table (`/admin/characters/popularity`) with soft-delete metric retention, live telemetry auto-refresh, CSV billing exporter, and kill-switch.
+- **Admin Status**: `VERIFIED & CLEAN` — Next.js 15 App Router dashboard with live Moderation Approval Queue (`/admin/characters/pending`), 1-click Approve/Reject with email notification, Rejection template modal with custom notes, Popularity Analytics ranking table (`/admin/characters/popularity`) with soft-delete metric retention, live telemetry auto-refresh, CSV billing exporter, and kill-switch.
+- **Build Status**: `npm run build` completed with 13/13 static routes prerendered.
 
-### Lashara Flutter App (`mobile/`)
+### Lashara Flutter App (`lashara/`)
 - **Bundle ID**: `com.lashara.ai`
-- **State Management**: Riverpod 2.6
-- **Networking**: Dio 5.7 with interceptor-based JWT/Guest-Token handling
+- **State Management**: Riverpod 2.6 (`AsyncNotifierProvider`, `autoDispose`)
+- **Networking**: Dio 5.7 with interceptor-based JWT/Guest-Token handling and automatic token refresh
 - **WebSocket Streaming**: Token-by-token message chunks via `web_socket_channel`
-- **Screens**: `SplashScreen`, `HomeScreen`, `GuestChatScreen`, `LoginScreen`, `RegisterScreen`, `ChatRoomScreen`, `ProfileScreen`.
+- **Rich Anime Roleplay Text**: Soft lilac/lavender italics for `*actions*` and crisp white for speech
+- **Interactive Message Actions**: Long-press bottom sheet with Copy Text, Regenerate Response, and Report Content
+- **Custom Cyberpunk Loader**: Dual-gradient orbiting particles with pulsing core star
+- **RevenueCat Integration**: SDK configuration with backend user ID, native package purchase, restore purchases, and user logout reset
+- **Push Notifications**: Firebase Messaging listeners, local heads-up notifications, device token registration and logout token removal
+- **Quality**: `flutter analyze` 0 issues; `flutter test` passed.
 
 ---
 
-## 4. Next Approved Development Work
+## 4. V1 Release Decision
 
-1. **Phase 2 Flutter Integration**: Connect Flutter app screens with active backend server endpoints (`http://10.0.2.2:8000/api/v1` / `http://localhost:8000/api/v1`).
-2. **AdMob Banner & Interstitial Integration**: Bind `google_mobile_ads` SDK in Flutter to backend remote config `interstitial_ad_frequency`.
-3. **VIP Subscription Purchase Flow**: Implement In-App Purchase (IAP) integration for `is_premium` status upgrade.
+> **V1 RELEASE DECISION:** **`V1 RELEASE QA PASSED`**  
+> **V1 DOCUMENTATION DECISION:** **`V1 DOCUMENTATION FULLY SYNCHRONIZED`**

@@ -128,6 +128,17 @@ async def get_env_status(
             is_configured=bool(settings.CLOUDINARY_API_KEY and settings.CLOUDINARY_API_KEY.strip()),
             description="Cloudinary CDN storage for character avatar uploads.",
         ),
+        EnvStatusItem(
+            key="REVENUECAT_WEBHOOK_SECRET",
+            name="RevenueCat Webhook Secret",
+            category="Monetization & Webhooks",
+            is_configured=bool(
+                settings.REVENUECAT_WEBHOOK_SECRET
+                and settings.REVENUECAT_WEBHOOK_SECRET.strip()
+                and "YOUR_SECRET_KEY_HERE" not in settings.REVENUECAT_WEBHOOK_SECRET
+            ),
+            description="Authorization secret header to authenticate incoming RevenueCat payment webhooks.",
+        ),
     ]
     return EnvStatusResponse(items=items)
 

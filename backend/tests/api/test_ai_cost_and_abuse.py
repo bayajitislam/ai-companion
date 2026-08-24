@@ -105,13 +105,13 @@ async def test_oversized_message_rejected(client: AsyncClient, db_session):
     token = create_access_token(subject=user.id)
     headers = {"Authorization": f"Bearer {token}"}
 
-    oversized_msg = "A" * 2005
+    oversized_msg = "A" * 10005
     res = await client.post(
         f"/api/v1/conversations/{conv.id}/messages",
         json={"content": oversized_msg},
         headers=headers,
     )
-    assert res.status_code == 400
+    assert res.status_code in [400, 422]
 
 
 @pytest.mark.asyncio

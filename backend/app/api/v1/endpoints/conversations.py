@@ -274,6 +274,20 @@ async def send_message(
                 detail=eval_res["reason"],
             )
 
+    # 0. User Input Length Protection (Max 10,000 characters)
+    from app.core.conversation_policy import (
+        ConversationUsagePolicy,
+        MAX_USER_MESSAGE_CHARS,
+        RECENT_MESSAGES_LIMIT,
+    )
+    user_content_clean = body.content.strip()
+    if len(user_content_clean) > MAX_USER_MESSAGE_CHARS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Your message is too long ({len(user_content_clean)} characters). Maximum allowed is {MAX_USER_MESSAGE_CHARS} characters. Please shorten it and try again.",
+            headers={"X-Error-Code": "MESSAGE_TOO_LONG"},
+        )
+
     config = await get_system_config(db)
 
     # 1. AI Emergency Kill Switch Check
@@ -324,7 +338,7 @@ async def send_message(
     user_msg = Message(
         conversation_id=conv.id,
         sender="user",
-        content=body.content.strip(),
+        content=user_content_clean,
         idempotency_key=body.idempotency_key,
         tokens_used=0,
         input_tokens=0,
@@ -367,13 +381,17 @@ async def send_message(
         await db.refresh(user_msg)
         user_msg_reserved = True
 
-    # Route AI Provider and Model based on user tier (VIP Premium vs Free / Guest)
-    if not auth_context.is_guest and auth_context.user.is_premium:
+    # Route AI Provider, Model, and Output Token Limits based on user tier (VIP vs Free / Guest)
+    is_vip = not auth_context.is_guest and getattr(auth_context.user, "is_premium", False)
+    tier_policy = ConversationUsagePolicy.get_tier_policy(is_vip, config)
+    max_output_tokens = tier_policy["max_output_tokens"]
+
+    if is_vip:
         provider = config.vip_user_provider or "gemini"
-        model_name = config.vip_user_model or "gemini-2.5-flash"
+        model_name = config.vip_user_model or "gemini-3.6-flash"
     else:
         provider = config.free_user_provider or "gemini"
-        model_name = config.free_user_model or "gemini-2.5-flash"
+        model_name = config.free_user_model or "gemini-3.6-flash"
 
     history_result = await db.execute(
         select(Message)
@@ -394,7 +412,7 @@ async def send_message(
         )
         await db.commit()
 
-    recent_messages = past_messages[-10:]
+    recent_messages = past_messages[-RECENT_MESSAGES_LIMIT:]
     message_history = [
         {"sender": m.sender, "content": m.content}
         for m in recent_messages
@@ -407,9 +425,10 @@ async def send_message(
             system_prompt=conv.character.system_prompt,
             character_name=conv.character.name,
             message_history=message_history,
-            user_message=body.content.strip(),
+            user_message=user_content_clean,
             memory_summary=conv.summary,
             config=config,
+            max_output_tokens=max_output_tokens,
         )
     except Exception as ai_err:
         # Revert reserved message & guest quota on provider failure
