@@ -58,14 +58,22 @@ async def websocket_chat_endpoint(
     token: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Bidirectional WebSocket route for real-time companion chat & streaming AI responses."""
+    """Bidirectional WebSocket route for real-time companion chat & streaming AI responses.
+    
+    Supports secure in-band authentication frame ({"type": "auth", "token": "<jwt>"})
+    as well as query param token fallback for backward compatibility.
+    """
     await websocket.accept()
 
-    auth_context = await get_ws_auth_context(token, db)
-    if not auth_context:
-        await websocket.send_json({"type": "error", "message": "Authentication failed"})
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
+    auth_context: Optional[AuthContext] = None
+
+    # 1. Backward compatibility: If token was provided in Query parameter, validate immediately
+    if token:
+        auth_context = await get_ws_auth_context(token, db)
+        if not auth_context:
+            await websocket.send_json({"type": "error", "message": "Authentication failed"})
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
 
     from app.services.conversation_generation_service import ConversationGenerationService
     config = await get_system_config(db)
@@ -77,6 +85,27 @@ async def websocket_chat_endpoint(
                 payload = json.loads(raw_data)
             except Exception:
                 await websocket.send_json({"type": "error", "message": "Invalid JSON frame"})
+                continue
+
+            # 2. In-band authentication handshake if not yet authenticated
+            if not auth_context:
+                if payload.get("type") == "auth" or "token" in payload:
+                    ws_token = payload.get("token")
+                    auth_context = await get_ws_auth_context(ws_token, db)
+                    if not auth_context:
+                        await websocket.send_json({"type": "error", "message": "Authentication failed"})
+                        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                        return
+                    await websocket.send_json({"type": "authenticated"})
+                    continue
+                else:
+                    await websocket.send_json({"type": "error", "message": "Authentication required"})
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
+
+            # If client sends an additional auth message when already authenticated, acknowledge it
+            if payload.get("type") == "auth":
+                await websocket.send_json({"type": "authenticated"})
                 continue
 
             user_text = payload.get("content", "").strip()
