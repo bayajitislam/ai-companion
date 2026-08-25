@@ -188,14 +188,19 @@ async def test_idempotent_retry_does_not_consume_global_or_user_quota(client: As
     headers = {"Authorization": f"Bearer {token}"}
     key = f"idem_q_{uuid.uuid4().hex}"
 
-    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response") as mock_ai:
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response") as mock_ai:
         mock_ai.return_value = {
+            "provider": "gemini",
             "content": "Single response",
             "tokens_used": 10,
             "input_tokens": 5,
             "output_tokens": 5,
-            "model_used": "gemini-3.5-flash",
-            "cost_usd": 0.0001,
+            "model_used": "gemini-3.1-flash-lite",
+            "cost_usd": 0.000005,
+            "status": "success",
+            "usage_source": "provider",
+            "input_price_per_1m": 0.25,
+            "output_price_per_1m": 1.50,
         }
 
         # 1. Initial Request
@@ -213,4 +218,5 @@ async def test_idempotent_retry_does_not_consume_global_or_user_quota(client: As
             headers=headers,
         )
         assert res2.status_code == 201
+        assert res1.json()["id"] == res2.json()["id"]
         assert mock_ai.call_count == 1

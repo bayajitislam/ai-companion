@@ -19,7 +19,7 @@ def print_step(step_name: str, status: str):
 
 async def verify_backup_workflow():
     print("\n==================================================")
-    print("      LUMA POSTGRESQL BACKUP VERIFICATION GATE     ")
+    print("      LASHARA POSTGRESQL BACKUP VERIFICATION GATE     ")
     print("==================================================\n")
 
     user = settings.POSTGRES_USER
@@ -53,7 +53,7 @@ async def verify_backup_workflow():
 
         # Write SQL dump
         with open(backup_file, "w", encoding="utf-8") as f:
-            f.write(f"-- LUMA BACKUP VERIFICATION DUMP\n")
+            f.write(f"-- LASHARA BACKUP VERIFICATION DUMP\n")
             f.write(f"-- ALEMBIC VERSION: {alembic_version}\n")
             for t in tables:
                 f.write(f"-- TABLE: {t}\n")

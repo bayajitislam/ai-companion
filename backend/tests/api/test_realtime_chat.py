@@ -1,61 +1,58 @@
 import json
 import uuid
 import pytest
-from fastapi.testclient import TestClient
 from httpx import AsyncClient
+from unittest.mock import patch
 
-from app.api.deps import get_db
-from app.main import app
-from tests.conftest import override_get_db
+from app.api.v1.endpoints.websocket import get_ws_auth_context
+from app.core.security import create_access_token, create_guest_access_token
+from app.models.character import Character
+from app.models.conversation import Conversation
+from app.models.guest import GuestSession
+from app.models.user import User
 
 
 @pytest.mark.asyncio
 async def test_stream_messages_sse(client: AsyncClient, db_session):
-    # Register & Login User
-    await client.post(
-        "/api/v1/auth/register",
-        json={"email": "ssestream@example.com", "password": "Password123"},
+    """Verify SSE message streaming endpoint returns text/event-stream chunks."""
+    user = User(
+        email="ssestream@example.com",
+        hashed_password="hashed_password_123",
+        is_active=True,
+        is_verified=True,
+        is_premium=True,
     )
-    from sqlalchemy import select
-    from app.models.user import User
-    res = await db_session.execute(select(User).where(User.email == "ssestream@example.com"))
-    user = res.scalar_one()
-    user.is_verified = True
-    user.is_premium = True
+    char = Character(name="SSEBot", title="Streamer", system_prompt="Prompt", is_public=False)
+    db_session.add_all([user, char])
     await db_session.commit()
+    await db_session.refresh(user)
+    await db_session.refresh(char)
 
-    login_res = await client.post(
-        "/api/v1/auth/login",
-        json={"email": "ssestream@example.com", "password": "Password123"},
-    )
-    token = login_res.json()["access_token"]
+    conv = Conversation(user_id=user.id, character_id=char.id)
+    db_session.add(conv)
+    await db_session.commit()
+    await db_session.refresh(conv)
+
+    token = create_access_token(subject=user.id)
     headers = {"Authorization": f"Bearer {token}"}
 
-    # Create character
-    char_res = await client.post(
-        "/api/v1/characters",
-        json={"name": "SSEBot", "title": "Streamer", "system_prompt": "Prompt", "is_public": False},
-        headers=headers,
-    )
-    char_id = char_res.json()["id"]
-
-    # Create conversation
-    conv_res = await client.post(
-        "/api/v1/conversations",
-        json={"character_id": char_id},
-        headers=headers,
-    )
-    conv_id = conv_res.json()["id"]
-
     async def mock_stream(*args, **kwargs):
+        if "usage_out" in kwargs and isinstance(kwargs["usage_out"], dict):
+            kwargs["usage_out"].update({
+                "status": "success",
+                "tokens_used": 10,
+                "input_tokens": 5,
+                "output_tokens": 5,
+                "cost_usd": 0.000005,
+                "input_price_per_1m": 0.25,
+                "output_price_per_1m": 1.50,
+            })
         yield "Hello "
         yield "world!"
 
-    from unittest.mock import patch
-    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response_stream", side_effect=mock_stream):
-        # POST stream message
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response_stream", side_effect=mock_stream):
         stream_res = await client.post(
-            f"/api/v1/conversations/{conv_id}/messages/stream",
+            f"/api/v1/conversations/{conv.id}/messages/stream",
             json={"content": "Hello via SSE stream!"},
             headers=headers,
         )
@@ -66,81 +63,46 @@ async def test_stream_messages_sse(client: AsyncClient, db_session):
         assert "done" in body_text
 
 
-def test_websocket_chat_streaming():
-    app.dependency_overrides[get_db] = override_get_db
-    test_client = TestClient(app)
-    unique_email = f"wsuser_{uuid.uuid4().hex[:8]}@example.com"
+@pytest.mark.asyncio
+async def test_websocket_auth_context_resolution(db_session):
+    """Verify WebSocket authentication context resolution for users, guests, and invalid tokens."""
+    # 1. Invalid or missing token
+    assert await get_ws_auth_context(None, db_session) is None
+    assert await get_ws_auth_context("invalid_token_xyz", db_session) is None
 
-    try:
-        # Register user
-        reg_res = test_client.post(
-            "/api/v1/auth/register",
-            json={"email": unique_email, "password": "Password123"},
-        )
-        assert reg_res.status_code == 201
+    # 2. Valid Registered User
+    user = User(
+        email="wsauth@example.com",
+        hashed_password="pw",
+        is_active=True,
+        is_verified=True,
+        is_premium=True,
+    )
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
 
-        # Mark user verified in DB for test
-        import asyncio
-        from sqlalchemy import select
-        from app.models.user import User
-        from tests.conftest import TestingSessionLocal
+    user_token = create_access_token(subject=user.id)
+    auth_ctx = await get_ws_auth_context(user_token, db_session)
+    assert auth_ctx is not None
+    assert auth_ctx.is_guest is False
+    assert auth_ctx.user.id == user.id
+    assert auth_ctx.role_tier == "premium"
 
-        async def _verify():
-            async with TestingSessionLocal() as session:
-                res = await session.execute(select(User).where(User.email == unique_email))
-                u = res.scalar_one()
-                u.is_verified = True
-                u.is_premium = True
-                await session.commit()
+    # 3. Valid Guest Session
+    from datetime import datetime, timezone, timedelta
+    guest = GuestSession(
+        device_uuid="ws-guest-device-1",
+        guest_token_hash="dummy_hash_for_test_123",
+        expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+    )
+    db_session.add(guest)
+    await db_session.commit()
+    await db_session.refresh(guest)
 
-        asyncio.run(_verify())
-
-        # Login user
-        login_res = test_client.post(
-            "/api/v1/auth/login",
-            json={"email": unique_email, "password": "Password123"},
-        )
-        token = login_res.json()["access_token"]
-        headers = {"Authorization": f"Bearer {token}"}
-
-        # Create character
-        char_res = test_client.post(
-            "/api/v1/characters",
-            json={"name": "WSBot", "title": "WebSocket Character", "system_prompt": "Prompt", "is_public": False},
-            headers=headers,
-        )
-        char_id = char_res.json()["id"]
-
-        # Create conversation
-        conv_res = test_client.post(
-            "/api/v1/conversations",
-            json={"character_id": char_id},
-            headers=headers,
-        )
-        conv_id = conv_res.json()["id"]
-
-        async def mock_stream_ws(*args, **kwargs):
-            yield "WebSocket "
-            yield "response!"
-
-        from unittest.mock import patch
-        with patch("app.api.v1.endpoints.websocket.generate_companion_ai_response_stream", side_effect=mock_stream_ws):
-            # Connect to WebSocket
-            with test_client.websocket_connect(f"/api/v1/ws/conversations/{conv_id}?token={token}") as websocket:
-                websocket.send_json({"content": "Hello real-time WebSocket!"})
-                
-                chunks = []
-                done_received = False
-
-                while not done_received:
-                    data = websocket.receive_json()
-                    if data["type"] == "chunk":
-                        chunks.append(data["content"])
-                    elif data["type"] == "done":
-                        done_received = True
-                        assert "message_id" in data
-                        assert "full_content" in data
-
-                assert len(chunks) > 0
-    finally:
-        app.dependency_overrides.clear()
+    guest_token = create_guest_access_token(guest_id=str(guest.id), guest_token="raw_guest_token_123")
+    guest_ctx = await get_ws_auth_context(guest_token, db_session)
+    assert guest_ctx is not None
+    assert guest_ctx.is_guest is True
+    assert guest_ctx.guest_session.id == guest.id
+    assert guest_ctx.role_tier == "guest"

@@ -272,17 +272,30 @@ async def send_message_stream(
     from app.services.conversation_generation_service import ConversationGenerationService
     config = await get_system_config(db)
 
+    usage_out: Dict[str, Any] = {}
+    stream_gen = ConversationGenerationService.generate_response_stream(
+        db=db,
+        auth_context=auth_context,
+        conversation_id=conversation_id,
+        user_message_text=body.content,
+        idempotency_key=body.idempotency_key,
+        config=config,
+        usage_out=usage_out,
+    )
+
+    # Prime generator to evaluate pre-flight checks (quota, kill switch, character access) before committing HTTP 200 response headers
+    first_chunk = None
+    try:
+        first_chunk = await stream_gen.__anext__()
+    except StopAsyncIteration:
+        pass
+
     async def sse_event_generator():
-        usage_out: Dict[str, Any] = {}
-        async for chunk in ConversationGenerationService.generate_response_stream(
-            db=db,
-            auth_context=auth_context,
-            conversation_id=conversation_id,
-            user_message_text=body.content,
-            idempotency_key=body.idempotency_key,
-            config=config,
-            usage_out=usage_out,
-        ):
+        if first_chunk is not None:
+            payload = json.dumps({"chunk": first_chunk})
+            yield f"data: {payload}\n\n"
+
+        async for chunk in stream_gen:
             payload = json.dumps({"chunk": chunk})
             yield f"data: {payload}\n\n"
 

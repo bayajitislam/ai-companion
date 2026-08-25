@@ -33,9 +33,10 @@ async def setup_db(monkeypatch):
     if hasattr(app.state, "limiter"):
         app.state.limiter.enabled = False
 
-    # Reset REVENUECAT_WEBHOOK_SECRET to None during unit testing
+    # Reset REVENUECAT_WEBHOOK_SECRET to None and ENVIRONMENT to testing during unit testing
     from app.core.config import settings
     monkeypatch.setattr(settings, "REVENUECAT_WEBHOOK_SECRET", None)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "testing")
 
     async def mock_send_otp_email(*args, **kwargs):
         return True

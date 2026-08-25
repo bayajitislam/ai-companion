@@ -32,14 +32,19 @@ async def test_free_user_under_limit_allowed(client: AsyncClient, db_session):
     token = create_access_token(subject=user.id)
     headers = {"Authorization": f"Bearer {token}"}
 
-    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response") as mock_ai:
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response") as mock_ai:
         mock_ai.return_value = {
+            "provider": "gemini",
             "content": "AI response",
             "tokens_used": 10,
             "input_tokens": 5,
             "output_tokens": 5,
-            "model_used": "gemini-3.5-flash",
-            "cost_usd": 0.0001,
+            "model_used": "gemini-3.1-flash-lite",
+            "cost_usd": 0.000005,
+            "status": "success",
+            "usage_source": "provider",
+            "input_price_per_1m": 0.25,
+            "output_price_per_1m": 1.50,
         }
         res = await client.post(
             f"/api/v1/conversations/{conv.id}/messages",
@@ -87,14 +92,19 @@ async def test_free_user_at_limit_rejected(client: AsyncClient, db_session):
     token = create_access_token(subject=user.id)
     headers = {"Authorization": f"Bearer {token}"}
 
-    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response") as mock_ai:
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response") as mock_ai:
         mock_ai.return_value = {
+            "provider": "gemini",
             "content": "AI response",
             "tokens_used": 10,
             "input_tokens": 5,
             "output_tokens": 5,
-            "model_used": "gemini-3.5-flash",
-            "cost_usd": 0.0001,
+            "model_used": "gemini-3.1-flash-lite",
+            "cost_usd": 0.000005,
+            "status": "success",
+            "usage_source": "provider",
+            "input_price_per_1m": 0.25,
+            "output_price_per_1m": 1.50,
         }
         res = await client.post(
             f"/api/v1/conversations/{conv.id}/messages",
@@ -102,7 +112,7 @@ async def test_free_user_at_limit_rejected(client: AsyncClient, db_session):
             headers=headers,
         )
         assert res.status_code == 402
-        assert "Daily free AI message limit reached" in res.json()["detail"]
+        assert "daily free ai" in res.json()["detail"].lower() and "limit reached" in res.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
@@ -135,14 +145,19 @@ async def test_vip_user_bypasses_free_daily_limit(client: AsyncClient, db_sessio
     token = create_access_token(subject=user.id)
     headers = {"Authorization": f"Bearer {token}"}
 
-    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response") as mock_ai:
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response") as mock_ai:
         mock_ai.return_value = {
+            "provider": "gemini",
             "content": "VIP exclusive response",
             "tokens_used": 10,
             "input_tokens": 5,
             "output_tokens": 5,
-            "model_used": "gemini-3.5-flash",
-            "cost_usd": 0.0001,
+            "model_used": "gemini-3.1-flash-lite",
+            "cost_usd": 0.000005,
+            "status": "success",
+            "usage_source": "provider",
+            "input_price_per_1m": 0.25,
+            "output_price_per_1m": 1.50,
         }
         res = await client.post(
             f"/api/v1/conversations/{conv.id}/messages",
@@ -183,14 +198,19 @@ async def test_daily_limit_resets_next_utc_day(client: AsyncClient, db_session):
     token = create_access_token(subject=user.id)
     headers = {"Authorization": f"Bearer {token}"}
 
-    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response") as mock_ai:
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response") as mock_ai:
         mock_ai.return_value = {
+            "provider": "gemini",
             "content": "Fresh day response",
             "tokens_used": 10,
             "input_tokens": 5,
             "output_tokens": 5,
-            "model_used": "gemini-3.5-flash",
-            "cost_usd": 0.0001,
+            "model_used": "gemini-3.1-flash-lite",
+            "cost_usd": 0.000005,
+            "status": "success",
+            "usage_source": "provider",
+            "input_price_per_1m": 0.25,
+            "output_price_per_1m": 1.50,
         }
         res = await client.post(
             f"/api/v1/conversations/{conv.id}/messages",

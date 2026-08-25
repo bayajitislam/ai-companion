@@ -33,7 +33,7 @@ router = APIRouter()
 
 async def schedule_guest_followup_notification(guest_session_id: uuid.UUID, delay_seconds: int = 300):
     """Wait 5 minutes and send a push notification if the guest has not yet registered an account."""
-    if getattr(settings, "ENVIRONMENT", "").lower() == "testing":
+    if getattr(settings, "ENVIRONMENT", "").lower() in ["testing", "test"]:
         return
     if delay_seconds > 0:
         await asyncio.sleep(delay_seconds)

@@ -143,14 +143,19 @@ async def test_idempotency_prevents_duplicate_ai_generation(client: AsyncClient,
     headers = {"Authorization": f"Bearer {token}"}
     key = f"idem_{uuid.uuid4().hex}"
 
-    with patch("app.api.v1.endpoints.conversations.generate_companion_ai_response") as mock_ai:
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response") as mock_ai:
         mock_ai.return_value = {
+            "provider": "gemini",
             "content": "First response",
             "tokens_used": 10,
             "input_tokens": 5,
             "output_tokens": 5,
-            "model_used": "gemini-3.5-flash",
-            "cost_usd": 0.0001,
+            "model_used": "gemini-3.1-flash-lite",
+            "cost_usd": 0.000005,
+            "status": "success",
+            "usage_source": "provider",
+            "input_price_per_1m": 0.25,
+            "output_price_per_1m": 1.50,
         }
 
         # 1. First Call

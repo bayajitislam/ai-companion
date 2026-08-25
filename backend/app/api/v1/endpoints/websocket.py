@@ -1,27 +1,21 @@
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Dict, Optional
 import jwt
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import AuthContext, get_db, get_system_config
-from app.core.character_access import CharacterAccessPolicy
 from app.core.config import settings
-from app.core.quota import check_global_ai_capacity, get_user_daily_quota_status
-from app.models.character import Character
-from app.models.conversation import Conversation
 from app.models.guest import GuestSession
-from app.models.message import Message
 from app.models.user import User
 from app.schemas.token import TokenPayload
-from app.services.ai_gateway import (
-    calculate_ai_cost,
-    generate_companion_ai_response_stream,
-)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 

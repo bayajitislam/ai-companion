@@ -189,7 +189,7 @@ async def test_free_quota_cannot_be_bypassed(client: AsyncClient, db_session: As
     # Send message 3 (Rejected with 402)
     res3 = await client.post(f"/api/v1/conversations/{conv.id}/messages", json={"content": "3"}, headers=headers)
     assert res3.status_code == 402
-    assert "Daily free AI message limit reached" in res3.json()["detail"]
+    assert "daily free ai" in res3.json()["detail"].lower() and "limit reached" in res3.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
@@ -324,10 +324,9 @@ async def test_kill_switch_blocks_every_ai_path(client: AsyncClient, db_session:
 
 @pytest.mark.asyncio
 async def test_unknown_model_cannot_bypass_cost_accounting():
-    """Verify unknown or unlisted model names fall back to default pricing in cost accounting."""
-    cost = calculate_ai_cost("unknown-model-xyz", input_tokens=1_000_000, output_tokens=1_000_000)
-    assert cost > 0.0
-    assert cost == 1.40  # 0.35 + 1.05
+    """Verify unknown or unlisted model names are strictly rejected with ValueError to protect billing integrity."""
+    with pytest.raises(ValueError, match="Unknown or unpriced AI model"):
+        calculate_ai_cost("unknown-model-xyz", input_tokens=1_000_000, output_tokens=1_000_000)
 
 
 @pytest.mark.asyncio

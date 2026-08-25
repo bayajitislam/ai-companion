@@ -178,6 +178,11 @@ class Settings(BaseSettings):
                     "PRODUCTION ERROR: REVENUECAT_WEBHOOK_SECRET must be explicitly configured in environment variables for production mode to prevent unauthenticated payment webhooks."
                 )
 
+            if self.TRUST_ALL_PROXIES:
+                raise ValueError(
+                    "PRODUCTION ERROR: TRUST_ALL_PROXIES must be False in production mode to prevent client IP spoofing."
+                )
+
         return self
 
 

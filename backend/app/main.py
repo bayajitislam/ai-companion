@@ -137,6 +137,39 @@ class UnifiedContentTypeMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Inject standard production HTTP security headers on all responses."""
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
+        if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
+
+
+class RequestBodyLimitMiddleware(BaseHTTPMiddleware):
+    """Enforce a strict maximum HTTP request payload size (10 MB) to prevent denial-of-service memory exhaustion."""
+    MAX_BODY_BYTES = 10 * 1024 * 1024  # 10 MB
+
+    async def dispatch(self, request: Request, call_next):
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > self.MAX_BODY_BYTES:
+                    return JSONResponse(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        content={"detail": "Request payload exceeds maximum allowed size of 10MB."},
+                    )
+            except ValueError:
+                pass
+        return await call_next(request)
+
+
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(UnifiedContentTypeMiddleware)
 # Add IP Guard Security Middleware
 app.add_middleware(IPGuardMiddleware)
@@ -147,17 +180,24 @@ os.makedirs(uploads_dir, exist_ok=True)
 app.mount("/static/uploads", StaticFiles(directory=uploads_dir), name="uploads")
 
 cors_origins = [str(origin).rstrip("/") for origin in settings.BACKEND_CORS_ORIGINS] if settings.BACKEND_CORS_ORIGINS else []
-if settings.ENVIRONMENT == "development":
-    cors_origins = ["*"]
+is_production = settings.ENVIRONMENT.lower() in ["production", "prod"]
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=cors_origins if settings.ENVIRONMENT == "development" else cors_origins,
-    allow_credentials=True,
-    allow_origin_regex=r"https?://.*",
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+if is_production:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+        allow_headers=["*"],
+    )
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins if cors_origins else ["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
