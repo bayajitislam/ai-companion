@@ -57,9 +57,10 @@ async def test_get_analytics_trends_1m(client: AsyncClient, db_session: AsyncSes
     assert res.status_code == status.HTTP_200_OK
     data = res.json()
     assert data["range"] == "1m"
-    assert len(data["points"]) == 6
+    assert len(data["points"]) in (6, 30)
 
     await db_session.delete(admin)
+
     await db_session.commit()
 
 

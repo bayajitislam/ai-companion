@@ -1,6 +1,6 @@
 """Admin user management routes — list, ban, premium, superuser, delete."""
 from typing import Any, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +58,7 @@ async def list_guest_sessions(
 
 @router.get("/users", response_model=List[AdminUserResponse])
 async def list_all_users(
+    response: Response,
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
     limit: int = 50,
@@ -66,7 +67,7 @@ async def list_all_users(
     filter: Optional[str] = None,  # all | active | banned | verified | google | premium
 ) -> Any:
     """List registered users with pagination, search, and filter support.
-    Uses bulk aggregation to avoid N+1 queries on token/conversation counts.
+    Uses bulk aggregation to avoid N+1 queries and sets reliable X-Total-Count header.
     """
     query = select(User)
 
@@ -89,6 +90,13 @@ async def list_all_users(
         query = query.where(User.google_id.isnot(None))
     elif filter == "premium":
         query = query.where(User.is_premium == True)  # noqa: E712
+
+    # Accurate total count for current filter / search query
+    count_stmt = select(func.count()).select_from(query.subquery())
+    total_count = (await db.execute(count_stmt)).scalar() or 0
+
+    response.headers["X-Total-Count"] = str(total_count)
+    response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
 
     result = await db.execute(query.order_by(User.created_at.desc()).limit(limit).offset(offset))
     users = result.scalars().all()
@@ -126,6 +134,8 @@ async def list_all_users(
             "is_superuser": u.is_superuser,
             "is_verified": u.is_verified,
             "is_premium": u.is_premium,
+            "premium_until": u.premium_until,
+            "last_active_date": u.last_active_date,
             # Task 11 Fix 3: raw google_id replaced with safe boolean
             "has_google_account": u.google_id is not None,
             "has_fcm_token": u.fcm_token is not None,
@@ -136,6 +146,7 @@ async def list_all_users(
         }
         for u in users
     ]
+
 
 
 @router.put("/users/{user_id}/status")

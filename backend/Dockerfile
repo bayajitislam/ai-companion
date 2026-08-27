@@ -21,5 +21,6 @@ COPY . .
 
 EXPOSE 8000
 
-# Run database migrations with Alembic then start production Uvicorn server on 0.0.0.0
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# Run database migrations with Alembic then start production Uvicorn server on dynamic Railway PORT
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+

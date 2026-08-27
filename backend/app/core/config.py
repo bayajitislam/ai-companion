@@ -1,6 +1,6 @@
 from typing import Any, List, Optional, Union
 
-from pydantic import AnyHttpUrl, EmailStr, field_validator, model_validator
+from pydantic import AliasChoices, AnyHttpUrl, EmailStr, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,13 +11,18 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
 
     # CORS Origins
-    BACKEND_CORS_ORIGINS: List[str] = [
-        "http://localhost:3000",
-        "http://localhost:8000",
-        "http://localhost",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:8000",
-    ]
+    BACKEND_CORS_ORIGINS: List[str] = Field(
+        default=[
+            "http://localhost:3000",
+            "http://localhost:8000",
+            "http://localhost",
+            "http://127.0.0.1:3000",
+            "http://127.0.0.1:8000",
+            "https://admin.lashara.lotsofnetwork.com",
+            "https://lashara.lotsofnetwork.com",
+        ],
+        validation_alias=AliasChoices("BACKEND_CORS_ORIGINS", "CORS_ORIGINS", "cors_origins"),
+    )
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
@@ -40,7 +45,10 @@ class Settings(BaseSettings):
             "http://localhost",
             "http://127.0.0.1:3000",
             "http://127.0.0.1:8000",
+            "https://admin.lashara.lotsofnetwork.com",
+            "https://lashara.lotsofnetwork.com",
         ]
+
 
     # Trusted Proxies & Reverse Proxy Security Validation
     TRUSTED_PROXIES: List[str] = ["127.0.0.1", "::1", "testclient"]

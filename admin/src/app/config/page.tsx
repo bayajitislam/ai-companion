@@ -672,12 +672,12 @@ export default function ConfigPage() {
               />
             </div>
 
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Interstitial Ad Unit ID</label>
+            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5 md:col-span-2">
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Rewarded Ad Unit ID</label>
               <input
                 type="text"
-                value={interstitialId}
-                onChange={(e) => setInterstitialId(e.target.value)}
+                value={rewardedId}
+                onChange={(e) => setRewardedId(e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-emerald-500 outline-none"
                 placeholder="ca-app-pub-..."
               />
@@ -690,3 +690,4 @@ export default function ConfigPage() {
     </div>
   );
 }
+

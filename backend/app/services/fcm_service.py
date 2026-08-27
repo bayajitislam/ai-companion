@@ -1,41 +1,77 @@
 import logging
 import os
 from typing import Any, Dict, List, Optional
-import firebase_admin
-from firebase_admin import credentials, messaging
+
+try:
+    import firebase_admin
+    from firebase_admin import credentials, messaging
+except ImportError:
+    firebase_admin = None  # type: ignore
+    credentials = None  # type: ignore
+    messaging = None  # type: ignore
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-_firebase_app: Optional[firebase_admin.App] = None
+_firebase_app: Optional[Any] = None
 
 
-def get_firebase_credentials_path() -> Optional[str]:
+
+import json
+
+def _get_firebase_credential_object() -> Optional[Any]:
+    """Load Firebase credentials from JSON environment variable or local file."""
+    if credentials is None:
+        return None
+
+    # Option 1: Direct JSON content in environment variable (Ideal for Railway / Cloud deployment)
+    json_env = os.getenv("FIREBASE_CREDENTIALS_JSON")
+    if json_env and json_env.strip():
+        try:
+            parsed = json.loads(json_env.strip())
+            return credentials.Certificate(parsed)
+        except Exception as e:
+            logger.error(f"Failed to parse FIREBASE_CREDENTIALS_JSON: {e}")
+
+    # Option 2: Local JSON file path
     creds_path = os.getenv("FIREBASE_CREDENTIALS_PATH", "firebase_credentials.json")
-    if os.path.isabs(creds_path):
-        return creds_path if os.path.exists(creds_path) else None
-    
+    if os.path.isabs(creds_path) and os.path.exists(creds_path):
+        return credentials.Certificate(creds_path)
+
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     full_path = os.path.join(base_dir, creds_path)
-    return full_path if os.path.exists(full_path) else None
+    if os.path.exists(full_path):
+        return credentials.Certificate(full_path)
+
+    return None
 
 
 def is_firebase_configured() -> bool:
-    return get_firebase_credentials_path() is not None
+    if os.getenv("FIREBASE_CREDENTIALS_JSON"):
+        return True
+    creds_path = os.getenv("FIREBASE_CREDENTIALS_PATH", "firebase_credentials.json")
+    if os.path.isabs(creds_path) and os.path.exists(creds_path):
+        return True
+    base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.exists(os.path.join(base_dir, creds_path))
 
 
-def _init_firebase_admin() -> Optional[firebase_admin.App]:
+def _init_firebase_admin() -> Optional[Any]:
     global _firebase_app
     if _firebase_app is not None:
         return _firebase_app
 
-    creds_file = get_firebase_credentials_path()
-    if not creds_file:
+    if firebase_admin is None or credentials is None:
+        logger.warning("firebase_admin package is not installed.")
+        return None
+
+    cred = _get_firebase_credential_object()
+    if not cred:
         return None
 
     try:
         if not firebase_admin._apps:
-            cred = credentials.Certificate(creds_file)
             _firebase_app = firebase_admin.initialize_app(cred)
         else:
             _firebase_app = firebase_admin.get_app()
@@ -43,6 +79,7 @@ def _init_firebase_admin() -> Optional[firebase_admin.App]:
     except Exception as e:
         logger.error(f"Failed to initialize Firebase Admin SDK: {e}")
         return None
+
 
 
 async def send_fcm_notification(

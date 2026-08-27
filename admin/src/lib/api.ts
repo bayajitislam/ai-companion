@@ -1,15 +1,47 @@
 import axios from "axios";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1").trim();
+export function getApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    // 1. Check if explicitly set in localStorage override
+    const override = localStorage.getItem("api_base_url");
+
+    if (override && override.trim()) return override.trim();
+  }
+
+  const envUrl = (
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    ""
+  ).trim();
+
+  if (envUrl && !envUrl.includes("localhost:8000")) {
+    return envUrl;
+  }
+
+  // If in browser and domain is NOT localhost, infer API domain or use envUrl
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      // If deployed on custom domain (e.g. admin.lashara.lotsofnetwork.com)
+      if (host.startsWith("admin.")) {
+        return `${window.location.protocol}//${host.replace(/^admin\./, "api.")}/api/v1`;
+      }
+      if (envUrl) return envUrl;
+    }
+  }
+
+  return envUrl || "http://localhost:8000/api/v1";
+}
 
 export const api = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: getApiBaseUrl(),
   headers: {
     "Content-Type": "application/json",
   },
 });
 
 api.interceptors.request.use((config) => {
+  config.baseURL = getApiBaseUrl();
   if (typeof window !== "undefined") {
     const token = localStorage.getItem("admin_token");
     if (token) {
@@ -24,12 +56,13 @@ api.interceptors.response.use(
   (error) => {
     if (!error.response && error.message === "Network Error") {
       console.warn(
-        `[API_NETWORK_NOTICE]: FastAPI backend server is unreachable at ${API_BASE_URL}. Check backend service status.`
+        `[API_NETWORK_NOTICE]: FastAPI backend server is unreachable at ${getApiBaseUrl()}. Check backend service status.`
       );
     }
     return Promise.reject(error);
   }
 );
+
 
 export interface AppConfig {
   id: number;

@@ -13,6 +13,12 @@ class RevenueCatEvent(BaseModel):
     expiration_at_ms: Optional[int] = None
     purchased_at_ms: Optional[int] = None
     environment: Optional[str] = "PRODUCTION"
+    price: Optional[float] = None
+    price_in_purchased_currency: Optional[float] = None
+    currency: Optional[str] = None
+    store: Optional[str] = None
+    takehome_percentage: Optional[float] = None
+
 
 
 class RevenueCatWebhookPayload(BaseModel):

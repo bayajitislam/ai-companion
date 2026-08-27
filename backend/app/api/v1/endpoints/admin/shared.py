@@ -98,6 +98,8 @@ class AdminUserResponse(BaseModel):
     is_superuser: bool
     is_verified: bool
     is_premium: bool = False
+    premium_until: Any = None
+    last_active_date: Any = None
     # Task 11 Fix 3: raw google_id (OAuth sub-claim PII) replaced with safe boolean.
     # Admin UI only needs to know whether Google SSO is linked, not the raw identifier.
     has_google_account: bool = False
@@ -106,6 +108,7 @@ class AdminUserResponse(BaseModel):
     total_tokens_used: int = 0
     total_conversations: int = 0
     created_at: Any
+
 
 
 class AdminCharacterResponse(BaseModel):

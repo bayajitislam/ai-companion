@@ -20,5 +20,6 @@ aiosmtplib>=3.0.0
 google-genai>=0.1.0
 slowapi>=0.1.9
 cloudinary>=1.36.0
+firebase-admin>=6.5.0
 
 

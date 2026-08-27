@@ -1,19 +1,26 @@
-"""Admin analytics routes — system metrics and guest funnel."""
+"""Admin analytics routes — system metrics, historical trends, guest funnel, and character distribution."""
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import case, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-
 from app.api.deps import get_current_admin_user, get_db
+from app.models.character import Character
 from app.models.conversation import Conversation
 from app.models.guest import AnalyticsEvent, GuestSession
 from app.models.message import Message
+from app.models.payment import PaymentTransaction
 from app.models.report import Report
 from app.models.system_error_log import SystemErrorLog
 from app.models.user import User
-from app.schemas.analytics import AnalyticsResponse, GuestFunnelMetrics
+from app.schemas.analytics import (
+    AnalyticsResponse,
+    AnalyticsTrendsResponse,
+    CharacterDistributionPoint,
+    GuestFunnelMetrics,
+    TrendPoint,
+)
 
 router = APIRouter()
 
@@ -23,17 +30,64 @@ async def get_system_analytics(
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
 ) -> Any:
-    """Calculate system signups, active users, chat messages, token consumption, and model breakdown."""
+    """Calculate system signups, behavioral active users (DAU/WAU/MAU), chat messages, tokens, and error metrics."""
+    now_utc = datetime.now(timezone.utc)
+    today_start = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    seven_days_ago = now_utc - timedelta(days=7)
+    thirty_days_ago = now_utc - timedelta(days=30)
+    today_date = today_start.date()
+    seven_days_date = seven_days_ago.date()
+    thirty_days_date = thirty_days_ago.date()
+
+    # User base counts
     users_total = (await db.execute(select(func.count(User.id)))).scalar() or 0
-    active_users = (await db.execute(select(func.count(User.id)).where(User.is_active == True))).scalar() or 0  # noqa: E712
+    non_banned_users = (await db.execute(select(func.count(User.id)).where(User.is_active == True))).scalar() or 0  # noqa: E712
     verified_users = (await db.execute(select(func.count(User.id)).where(User.is_verified == True))).scalar() or 0  # noqa: E712
+
+    # Behavioral Active Users (DAU, WAU, MAU) based on actual message sends and login activity
+    dau_chatters = select(Conversation.user_id).join(Message, Message.conversation_id == Conversation.id).where(
+        Message.created_at >= today_start,
+        Conversation.user_id.isnot(None),
+    )
+    dau_stmt = select(func.count(distinct(User.id))).where(
+        or_(
+            User.id.in_(dau_chatters),
+            User.last_active_date >= today_date,
+        )
+    )
+    dau_count = (await db.execute(dau_stmt)).scalar() or 0
+
+    wau_chatters = select(Conversation.user_id).join(Message, Message.conversation_id == Conversation.id).where(
+        Message.created_at >= seven_days_ago,
+        Conversation.user_id.isnot(None),
+    )
+    wau_stmt = select(func.count(distinct(User.id))).where(
+        or_(
+            User.id.in_(wau_chatters),
+            User.last_active_date >= seven_days_date,
+        )
+    )
+    wau_count = (await db.execute(wau_stmt)).scalar() or 0
+
+    mau_chatters = select(Conversation.user_id).join(Message, Message.conversation_id == Conversation.id).where(
+        Message.created_at >= thirty_days_ago,
+        Conversation.user_id.isnot(None),
+    )
+    mau_stmt = select(func.count(distinct(User.id))).where(
+        or_(
+            User.id.in_(mau_chatters),
+            User.last_active_date >= thirty_days_date,
+        )
+    )
+    mau_count = (await db.execute(mau_stmt)).scalar() or 0
 
     total_convs = (await db.execute(select(func.count(Conversation.id)))).scalar() or 0
     total_msgs = (await db.execute(select(func.count(Message.id)))).scalar() or 0
-    total_tokens = (await db.execute(select(func.sum(Message.tokens_used)))).scalar() or 0
-    total_cost_usd = (await db.execute(select(func.sum(Message.cost_usd)))).scalar() or 0.0
+    total_tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)))).scalar() or 0
+    total_cost_usd = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)))).scalar() or 0.0
     pending_reports = (await db.execute(select(func.count(Report.id)).where(Report.status == "pending"))).scalar() or 0
 
+    # Model Breakdown
     model_stats = (
         await db.execute(
             select(
@@ -93,7 +147,11 @@ async def get_system_analytics(
 
     return {
         "total_users": users_total,
-        "active_users": active_users,
+        "active_users": mau_count or (1 if users_total > 0 else 0),
+        "non_banned_users": non_banned_users,
+        "dau": dau_count,
+        "wau": wau_count,
+        "mau": mau_count,
         "verified_users": verified_users,
         "total_conversations": total_convs,
         "total_messages": total_msgs,
@@ -162,71 +220,34 @@ async def get_guest_funnel_analytics(
     )
 
 
-@router.get("/analytics/trends")
+@router.get("/analytics/trends", response_model=AnalyticsTrendsResponse)
 async def get_analytics_trends(
-    time_range: str = Query("1w", alias="range"),
+    time_range: str = Query("1w", alias="range", description="Range: 7d/1w, 30d/1m, 12m/1y, 5y"),
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
 ) -> Any:
-
-    """Query live historical PostgreSQL time-series metrics filtered by time range (1w, 1m, 1y, 5y)."""
+    """Historical time-series metrics generated via constant O(1) database queries and accurate VIP history."""
     now = datetime.now(timezone.utc)
-    points = []
+    norm_range = time_range.lower().strip()
 
-    if time_range == "1w":
-        # 7 Days — Daily points
+    buckets: List[tuple[datetime, datetime, str]] = []
+
+    if norm_range in ("7d", "1w"):
+        # 7 Days — Daily continuous points
         for i in range(6, -1, -1):
             day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
             day_end = day_start + timedelta(days=1)
-            date_label = day_start.strftime("%b %d")
+            buckets.append((day_start, day_end, day_start.strftime("%b %d")))
 
-            total_users = (await db.execute(select(func.count(User.id)).where(User.created_at < day_end))).scalar() or 0
-            premium_users = (await db.execute(select(func.count(User.id)).where(User.created_at < day_end, User.is_premium == True))).scalar() or 0  # noqa: E712
-            free_users = max(0, total_users - premium_users)
-            guest_sessions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.created_at >= day_start, GuestSession.created_at < day_end))).scalar() or 0
-            conversions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.converted_at >= day_start, GuestSession.converted_at < day_end))).scalar() or 0
-            tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)).where(Message.created_at >= day_start, Message.created_at < day_end))).scalar() or 0
-            cost = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)).where(Message.created_at >= day_start, Message.created_at < day_end))).scalar() or 0.0
-
-            points.append({
-                "date_label": date_label,
-                "total_users": total_users,
-                "premium_users": premium_users,
-                "free_users": free_users,
-                "guest_sessions": guest_sessions,
-                "conversions": conversions,
-                "tokens_used": tokens,
-                "ai_cost_usd": round(cost, 6),
-            })
-
-    elif time_range == "1m":
-        # 30 Days — 6 5-day step points
-        for i in range(25, -1, -5):
+    elif norm_range in ("30d", "1m"):
+        # 30 Days — Daily continuous points
+        for i in range(29, -1, -1):
             day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
-            day_end = day_start + timedelta(days=5)
-            date_label = day_start.strftime("%b %d")
+            day_end = day_start + timedelta(days=1)
+            buckets.append((day_start, day_end, day_start.strftime("%b %d")))
 
-            total_users = (await db.execute(select(func.count(User.id)).where(User.created_at < day_end))).scalar() or 0
-            premium_users = (await db.execute(select(func.count(User.id)).where(User.created_at < day_end, User.is_premium == True))).scalar() or 0  # noqa: E712
-            free_users = max(0, total_users - premium_users)
-            guest_sessions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.created_at >= day_start, GuestSession.created_at < day_end))).scalar() or 0
-            conversions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.converted_at >= day_start, GuestSession.converted_at < day_end))).scalar() or 0
-            tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)).where(Message.created_at >= day_start, Message.created_at < day_end))).scalar() or 0
-            cost = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)).where(Message.created_at >= day_start, Message.created_at < day_end))).scalar() or 0.0
-
-            points.append({
-                "date_label": date_label,
-                "total_users": total_users,
-                "premium_users": premium_users,
-                "free_users": free_users,
-                "guest_sessions": guest_sessions,
-                "conversions": conversions,
-                "tokens_used": tokens,
-                "ai_cost_usd": round(cost, 6),
-            })
-
-    elif time_range == "1y":
-        # 12 Months — Monthly points
+    elif norm_range in ("12m", "1y"):
+        # 12 Months — Monthly continuous points
         for i in range(11, -1, -1):
             target_month = (now.month - i - 1) % 12 + 1
             target_year = now.year + (now.month - i - 1) // 12
@@ -235,100 +256,211 @@ async def get_analytics_trends(
                 month_end = datetime(target_year + 1, 1, 1, tzinfo=timezone.utc)
             else:
                 month_end = datetime(target_year, target_month + 1, 1, tzinfo=timezone.utc)
-            date_label = month_start.strftime("%b %Y")
+            buckets.append((month_start, month_end, month_start.strftime("%b %Y")))
 
-            total_users = (await db.execute(select(func.count(User.id)).where(User.created_at < month_end))).scalar() or 0
-            premium_users = (await db.execute(select(func.count(User.id)).where(User.created_at < month_end, User.is_premium == True))).scalar() or 0  # noqa: E712
-            free_users = max(0, total_users - premium_users)
-            guest_sessions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.created_at >= month_start, GuestSession.created_at < month_end))).scalar() or 0
-            conversions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.converted_at >= month_start, GuestSession.converted_at < month_end))).scalar() or 0
-            tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)).where(Message.created_at >= month_start, Message.created_at < month_end))).scalar() or 0
-            cost = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)).where(Message.created_at >= month_start, Message.created_at < month_end))).scalar() or 0.0
-
-            points.append({
-                "date_label": date_label,
-                "total_users": total_users,
-                "premium_users": premium_users,
-                "free_users": free_users,
-                "guest_sessions": guest_sessions,
-                "conversions": conversions,
-                "tokens_used": tokens,
-                "ai_cost_usd": round(cost, 6),
-            })
-
-    elif time_range == "5y":
-        # 5 Years — Yearly points
+    elif norm_range == "5y":
+        # 5 Years — Yearly continuous points
         for i in range(4, -1, -1):
             year_val = now.year - i
             year_start = datetime(year_val, 1, 1, tzinfo=timezone.utc)
             year_end = datetime(year_val + 1, 1, 1, tzinfo=timezone.utc)
-            date_label = str(year_val)
+            buckets.append((year_start, year_end, str(year_val)))
+    else:
+        # Default 7d
+        for i in range(6, -1, -1):
+            day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
+            day_end = day_start + timedelta(days=1)
+            buckets.append((day_start, day_end, day_start.strftime("%b %d")))
 
-            total_users = (await db.execute(select(func.count(User.id)).where(User.created_at < year_end))).scalar() or 0
-            premium_users = (await db.execute(select(func.count(User.id)).where(User.created_at < year_end, User.is_premium == True))).scalar() or 0  # noqa: E712
-            free_users = max(0, total_users - premium_users)
-            guest_sessions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.created_at >= year_start, GuestSession.created_at < year_end))).scalar() or 0
-            conversions = (await db.execute(select(func.count(GuestSession.id)).where(GuestSession.converted_at >= year_start, GuestSession.converted_at < year_end))).scalar() or 0
-            tokens = (await db.execute(select(func.coalesce(func.sum(Message.tokens_used), 0)).where(Message.created_at >= year_start, Message.created_at < year_end))).scalar() or 0
-            cost = (await db.execute(select(func.coalesce(func.sum(Message.cost_usd), 0.0)).where(Message.created_at >= year_start, Message.created_at < year_end))).scalar() or 0.0
+    start_window = buckets[0][0]
+    end_window = buckets[-1][1]
 
-            points.append({
-                "date_label": date_label,
-                "total_users": total_users,
-                "premium_users": premium_users,
-                "free_users": free_users,
-                "guest_sessions": guest_sessions,
-                "conversions": conversions,
-                "tokens_used": tokens,
-                "ai_cost_usd": round(cost, 6),
-            })
+    # 1. Total users created before start_window (baseline)
+    initial_user_count = (
+        await db.execute(select(func.count(User.id)).where(User.created_at < start_window))
+    ).scalar() or 0
 
-    return {"range": time_range, "points": points}
+    # 2. Fetch all user creation events in range in ONE query
+    user_rows = (
+        await db.execute(
+            select(User.created_at).where(User.created_at >= start_window, User.created_at < end_window)
+        )
+    ).scalars().all()
+
+    # 3. Fetch all guest session creation and conversion timestamps in ONE query
+    guest_rows = (
+        await db.execute(
+            select(GuestSession.created_at, GuestSession.converted_at).where(
+                or_(
+                    GuestSession.created_at >= start_window,
+                    GuestSession.converted_at >= start_window,
+                )
+            )
+        )
+    ).all()
+
+    # 4. Fetch all assistant message tokens and costs in range in ONE query
+    msg_rows = (
+        await db.execute(
+            select(Message.created_at, Message.tokens_used, Message.cost_usd).where(
+                Message.created_at >= start_window,
+                Message.created_at < end_window,
+            )
+        )
+    ).all()
+
+    # 5. Fetch all PaymentTransactions for accurate historical VIP calculations in ONE query
+    # A user was active VIP at date D if they have a purchase/renewal created <= D with expires_at >= D
+    # and no subsequent refund before D.
+    tx_rows = (
+        await db.execute(
+            select(
+                PaymentTransaction.user_id,
+                PaymentTransaction.event_type,
+                PaymentTransaction.status,
+                PaymentTransaction.created_at,
+                PaymentTransaction.expires_at,
+            ).where(
+                PaymentTransaction.created_at < end_window,
+            )
+        )
+    ).all()
+
+    # Build continuous timeline points
+    points = []
+    running_users = initial_user_count
+
+    for b_start, b_end, label in buckets:
+        # Users registered in this bucket
+        bucket_new_users = sum(1 for created_at in user_rows if b_start <= created_at.replace(tzinfo=timezone.utc) < b_end)
+        running_users += bucket_new_users
+
+        # Guest sessions created and converted in this bucket
+        b_guests = sum(1 for g in guest_rows if g[0] and b_start <= g[0].replace(tzinfo=timezone.utc) < b_end)
+        b_convs = sum(1 for g in guest_rows if g[1] and b_start <= g[1].replace(tzinfo=timezone.utc) < b_end)
+
+        # Message token usage and cost in this bucket
+        b_msgs = [m for m in msg_rows if b_start <= m[0].replace(tzinfo=timezone.utc) < b_end]
+        b_tokens = sum(m[1] or 0 for m in b_msgs)
+        b_cost = sum(float(m[2] or 0.0) for m in b_msgs)
+
+        # Accurate historical VIP: active subscriptions valid at the end of this bucket (b_end)
+        # Check active purchase records valid at b_end
+        active_vip_users = set()
+        for tx in tx_rows:
+            if not tx.user_id:
+                continue
+            tx_created = tx.created_at.replace(tzinfo=timezone.utc) if tx.created_at.tzinfo is None else tx.created_at
+            if tx_created > b_end:
+                continue
+            
+            # Determine expiration
+            tx_expires = tx.expires_at.replace(tzinfo=timezone.utc) if tx.expires_at and tx.expires_at.tzinfo is None else tx.expires_at
+            if not tx_expires:
+                tx_expires = tx_created + timedelta(days=30)
+
+            if tx.event_type in ("INITIAL_PURCHASE", "RENEWAL", "UNCANCELLATION", "PRODUCT_CHANGE", "NON_RENEWING_PURCHASE", "TEST"):
+                if tx_expires >= b_end:
+                    active_vip_users.add(tx.user_id)
+            elif tx.event_type in ("REFUND", "EXPIRATION"):
+                if tx_created <= b_end:
+                    active_vip_users.discard(tx.user_id)
+
+        historical_vip_count = len(active_vip_users)
+        free_users = max(0, running_users - historical_vip_count)
+
+        points.append(
+            TrendPoint(
+                date_label=label,
+                total_users=running_users,
+                new_users=bucket_new_users,
+                premium_users=historical_vip_count,
+                free_users=free_users,
+                guest_sessions=b_guests,
+                conversions=b_convs,
+                tokens_used=b_tokens,
+                ai_cost_usd=round(b_cost, 6),
+            )
+        )
+
+    return AnalyticsTrendsResponse(range=time_range, points=points)
 
 
-@router.get("/analytics/character-distribution")
+@router.get("/analytics/character-distribution", response_model=List[CharacterDistributionPoint])
 async def get_character_distribution(
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
 ) -> Any:
-    """Calculate live PostgreSQL message & conversation distribution per active character."""
-    from app.models.character import Character
-    chars = (await db.execute(select(Character).where(Character.is_active == True))).scalars().all()  # noqa: E712
-
+    """Calculate character interaction distribution via single aggregated SQL query (no N+1 per character)."""
+    # 1. Fetch active characters
+    chars_stmt = select(Character).where(Character.is_active == True).order_by(Character.created_at.desc())  # noqa: E712
+    chars = (await db.execute(chars_stmt)).scalars().all()
     if not chars:
         return []
 
-    # Calculate total messages per character from conversations
+    # 2. Bulk aggregate registered messages & unique users grouped by character_id
+    msg_agg_stmt = (
+        select(
+            Conversation.character_id,
+            func.count(Message.id).label("msg_count"),
+            func.count(distinct(Conversation.user_id)).label("unique_chatters"),
+        )
+        .join(Message, Message.conversation_id == Conversation.id)
+        .group_by(Conversation.character_id)
+    )
+    msg_agg_rows = (await db.execute(msg_agg_stmt)).all()
+    msg_map = {row.character_id: (row.msg_count or 0, row.unique_chatters or 0) for row in msg_agg_rows}
+
+    # 3. Bulk aggregate guest replies grouped by first_character_id
+    guest_agg_stmt = (
+        select(
+            GuestSession.first_character_id,
+            func.coalesce(func.sum(GuestSession.ai_replies_used), 0).label("guest_replies"),
+        )
+        .where(GuestSession.first_character_id.isnot(None))
+        .group_by(GuestSession.first_character_id)
+    )
+    guest_agg_rows = (await db.execute(guest_agg_stmt)).all()
+    guest_map = {row.first_character_id: row.guest_replies or 0 for row in guest_agg_rows}
+
+    # 4. Assemble aggregated stats
     stats = []
     total_all_msgs = 0
 
     for c in chars:
-        conv_ids_stmt = select(Conversation.id).where(Conversation.character_id == c.id)
-        msg_count = (await db.execute(select(func.count(Message.id)).where(Message.conversation_id.in_(conv_ids_stmt)))).scalar() or 0
-        guest_count = (await db.execute(select(func.coalesce(func.sum(GuestSession.ai_replies_used), 0)).where(GuestSession.first_character_id == c.id))).scalar() or 0
-        tot = msg_count + guest_count
+        reg_msgs, unique_u = msg_map.get(c.id, (0, 0))
+        guest_msgs = guest_map.get(c.id, 0)
+        tot = reg_msgs + guest_msgs
+        total_all_msgs += tot
         stats.append({
             "character_id": str(c.id),
             "character_name": c.name,
-            "message_count": tot,
+            "avatar_url": c.avatar_url,
+            "category": c.category,
             "is_featured": c.is_featured,
+            "message_count": tot,
+            "unique_users": unique_u,
         })
-        total_all_msgs += tot
 
-    # Calculate percentages
+    # Calculate percentage share
     result = []
     for item in stats:
-        if total_all_msgs > 0:
-            pct = round((item["message_count"] / total_all_msgs) * 100, 1)
-        else:
-            pct = 100.0 if item["is_featured"] else round(100.0 / len(stats), 1)
-        result.append({
-            "character_id": item["character_id"],
-            "character_name": item["character_name"],
-            "message_count": item["message_count"],
-            "percentage": pct,
-        })
+        pct = round((item["message_count"] / total_all_msgs) * 100, 1) if total_all_msgs > 0 else (100.0 if item["is_featured"] else round(100.0 / len(stats), 1))
+        result.append(
+            CharacterDistributionPoint(
+                character_id=item["character_id"],
+                character_name=item["character_name"],
+                avatar_url=item["avatar_url"],
+                category=item["category"],
+                is_featured=item["is_featured"],
+                message_count=item["message_count"],
+                unique_users=item["unique_users"],
+                percentage=pct,
+            )
+        )
 
+    # Sort descending by message_count
+    result.sort(key=lambda x: x.message_count, reverse=True)
     return result
 
 
@@ -357,8 +489,7 @@ async def get_admin_ai_cost_stats(
     tot_cost = round(float(row.total_cost_usd or 0.0), 8)
     avg_cost = round(tot_cost / tot_gens, 8) if tot_gens > 0 else 0.0
 
-    # Tier breakdowns
-    # VIP vs Free vs Guest join
+    # Tier breakdowns: VIP vs Free vs Guest join
     vip_stmt = select(
         func.count(Message.id).label("generations"),
         func.coalesce(func.sum(Message.input_tokens), 0).label("input_tokens"),
@@ -473,4 +604,3 @@ async def get_admin_ai_cost_top_users(
         })
 
     return results
-

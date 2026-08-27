@@ -125,7 +125,15 @@ class PaymentService:
                     user.premium_until = None
                     db.add(user)
 
-        # 4. Log Payment Transaction
+        # 4. Extract Normalized Financial Attributes
+        raw_price = event.price_in_purchased_currency if event.price_in_purchased_currency is not None else event.price
+        amount_usd = float(raw_price) if raw_price is not None else None
+        currency = event.currency.strip().upper() if event.currency else ("USD" if amount_usd is not None else None)
+        store = event.store.strip().upper() if event.store else "PLAY_STORE"
+        environment = event.environment.strip().upper() if event.environment else "PRODUCTION"
+        purchased_at = ms_to_utc_datetime(event.purchased_at_ms)
+
+        # 5. Log Payment Transaction
         transaction = PaymentTransaction(
             user_id=user.id if user else None,
             provider="revenuecat",
@@ -135,6 +143,11 @@ class PaymentService:
             event_type=event_type,
             status=status,
             expires_at=expires_at,
+            amount_usd=amount_usd,
+            currency=currency,
+            store=store,
+            environment=environment,
+            purchased_at=purchased_at,
             raw_payload_json=json.dumps(payload.model_dump(), default=str),
         )
 
