@@ -1,3 +1,4 @@
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -191,8 +192,19 @@ async def get_current_admin_user(
     return current_user
 
 
+_config_cache: Optional[AppConfig] = None
+_config_fetched_at: float = 0.0
+_CONFIG_TTL_SECONDS: float = 30.0
+
+
 async def get_system_config(db: AsyncSession = Depends(get_db)) -> AppConfig:
-    """Shared FastAPI dependency: fetch the singleton AppConfig row (id=1)."""
+    """Shared FastAPI dependency: fetch the singleton AppConfig row (id=1) with in-memory TTL caching."""
+    global _config_cache, _config_fetched_at
+
+    now = time.monotonic()
+    if _config_cache is not None and (now - _config_fetched_at) < _CONFIG_TTL_SECONDS:
+        return _config_cache
+
     result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
     config = result.scalar_one_or_none()
     if not config:
@@ -200,4 +212,14 @@ async def get_system_config(db: AsyncSession = Depends(get_db)) -> AppConfig:
         db.add(config)
         await db.commit()
         await db.refresh(config)
+
+    _config_cache = config
+    _config_fetched_at = now
     return config
+
+
+def invalidate_system_config_cache() -> None:
+    """Invalidate cached system config immediately (e.g. after admin updates settings)."""
+    global _config_cache, _config_fetched_at
+    _config_cache = None
+    _config_fetched_at = 0.0

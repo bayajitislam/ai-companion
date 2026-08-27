@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UUID
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base
@@ -14,6 +14,10 @@ def utc_now() -> datetime:
 
 class Message(Base):
     __tablename__ = "messages"
+
+    __table_args__ = (
+        Index("ix_messages_created_at", "created_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4

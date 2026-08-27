@@ -10,7 +10,7 @@ from app.services.ai_gateway import (
 logger = logging.getLogger("app.services.gemini")
 
 
-def summarize_conversation_history(
+async def summarize_conversation_history(
     character_name: str,
     system_prompt: str,
     existing_summary: Optional[str],
@@ -18,31 +18,13 @@ def summarize_conversation_history(
     config: Optional[AppConfig] = None,
 ) -> str:
     """Delegates conversation summarization to the unified AI Gateway Service."""
-    import asyncio
-    try:
-        loop = asyncio.get_running_loop()
-        # If running in event loop, create task or execute coroutine safely
-        future = asyncio.run_coroutine_threadsafe(
-            summarize_companion_memory(
-                character_name=character_name,
-                system_prompt=system_prompt,
-                existing_summary=existing_summary,
-                messages_to_summarize=messages_to_summarize,
-                config=config,
-            ),
-            loop,
-        )
-        return future.result()
-    except RuntimeError:
-        return asyncio.run(
-            summarize_companion_memory(
-                character_name=character_name,
-                system_prompt=system_prompt,
-                existing_summary=existing_summary,
-                messages_to_summarize=messages_to_summarize,
-                config=config,
-            )
-        )
+    return await summarize_companion_memory(
+        character_name=character_name,
+        system_prompt=system_prompt,
+        existing_summary=existing_summary,
+        messages_to_summarize=messages_to_summarize,
+        config=config,
+    )
 
 
 def generate_companion_response(

@@ -121,3 +121,26 @@ async def test_admin_permissions_guard(client: AsyncClient, db_session):
         headers=headers,
     )
     assert config_res.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_system_config_caching_and_invalidation(db_session):
+    """Verify get_system_config returns cached instance and invalidation clears cache."""
+    from app.api.deps import get_system_config, invalidate_system_config_cache
+
+    invalidate_system_config_cache()
+
+    # First call loads from DB
+    c1 = await get_system_config(db_session)
+    assert c1 is not None
+
+    # Second call returns cached instance (exact same object reference)
+    c2 = await get_system_config(db_session)
+    assert c1 is c2
+
+    # Invalidate cache
+    invalidate_system_config_cache()
+
+    # Next call fetches fresh from DB
+    c3 = await get_system_config(db_session)
+    assert c3 is not None

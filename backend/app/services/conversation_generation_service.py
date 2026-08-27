@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import AuthContext
+from app.core.ai_rate_limit import GenerationRateLimiter
 from app.core.character_access import CharacterAccessPolicy
+from app.core.concurrency import GenerationConcurrencyManager
 from app.core.conversation_policy import (
     ConversationUsagePolicy,
     MAX_USER_MESSAGE_CHARS,
@@ -145,7 +147,36 @@ class ConversationGenerationService:
                     logger.info(f"generation_idempotent_hit generation_id={gen_id} idempotency_key={idempotency_key}")
                     return GenerationResult(assistant_message=existing_assistant_msg)
 
-        # 6. Quota Check & Atomic Row Reservation (Guest vs User)
+        # 6. Short-Term Sliding-Window Rate Limit Check (5 attempts / 60s for auth, 3 attempts / 60s for guest)
+        rate_entity_key = f"guest:{user_id_val}" if auth_context.is_guest else f"user:{user_id_val}"
+        max_rate_attempts = 3 if auth_context.is_guest else 5
+        allowed, retry_after = await GenerationRateLimiter.check_and_record(rate_entity_key, max_rate_attempts, 60)
+        if not allowed:
+            logger.warning(f"generation_failed generation_id={gen_id} reason=rate_limit_exceeded retry_after={retry_after}")
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded. Maximum allowed is {max_rate_attempts} requests per 60 seconds.",
+                headers={
+                    "X-Error-Code": "AI_RATE_LIMITED",
+                    "Retry-After": str(retry_after),
+                },
+            )
+
+        # 7. Active Concurrency Check (Max 2 for auth users, 1 for guests)
+        max_concurrency = 1 if auth_context.is_guest else 2
+        concurrency_acquired = await GenerationConcurrencyManager.acquire(rate_entity_key, max_concurrency)
+        if not concurrency_acquired:
+            logger.warning(f"generation_failed generation_id={gen_id} reason=concurrency_limit_exceeded")
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Maximum concurrent AI generation requests reached. Please wait for active request to finish.",
+                headers={
+                    "X-Error-Code": "AI_CONCURRENCY_LIMITED",
+                    "Retry-After": "2",
+                },
+            )
+
+        # 8. Quota Check & Atomic Row Reservation (Guest vs User)
         user_msg_reserved = False
         user_msg = Message(
             conversation_id=conv.id,
@@ -160,71 +191,44 @@ class ConversationGenerationService:
             cost_usd=0.0,
         )
 
-        if auth_context.is_guest and auth_context.guest_session:
-            sess_res = await db.execute(
-                select(GuestSession).where(GuestSession.id == auth_context.guest_session.id).with_for_update()
-            )
-            guest_sess = sess_res.scalar_one_or_none() or auth_context.guest_session
-            guest_limit = config.guest_ai_replies_limit if config else 1
-            if guest_sess.ai_replies_used >= guest_limit:
-                logger.warning(f"generation_failed generation_id={gen_id} reason=guest_quota_exceeded")
-                raise HTTPException(
-                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail="Guest trial reply limit reached. Please register or log in to unlock unlimited conversations.",
-                    headers={"X-Error-Code": "GUEST_QUOTA_EXCEEDED"},
+        try:
+            if auth_context.is_guest and auth_context.guest_session:
+                sess_res = await db.execute(
+                    select(GuestSession).where(GuestSession.id == auth_context.guest_session.id).with_for_update()
                 )
-            guest_sess.ai_replies_used += 1
-            db.add(user_msg)
-            await db.commit()
-            await db.refresh(user_msg)
-            user_msg_reserved = True
-        elif not auth_context.is_guest and not auth_context.user.is_superuser:
-            await db.execute(
-                select(User).where(User.id == auth_context.user.id).with_for_update()
-            )
-            await enforce_user_daily_quota(db, auth_context.user, config)
-            db.add(user_msg)
-            await db.commit()
-            await db.refresh(user_msg)
-            user_msg_reserved = True
-        else:
-            db.add(user_msg)
-            await db.commit()
-            await db.refresh(user_msg)
-            user_msg_reserved = True
+                guest_sess = sess_res.scalar_one_or_none() or auth_context.guest_session
+                guest_limit = config.guest_ai_replies_limit if config else 1
+                if guest_sess.ai_replies_used >= guest_limit:
+                    logger.warning(f"generation_failed generation_id={gen_id} reason=guest_quota_exceeded")
+                    raise HTTPException(
+                        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                        detail="Guest trial reply limit reached. Please register or log in to unlock unlimited conversations.",
+                        headers={"X-Error-Code": "GUEST_QUOTA_EXCEEDED"},
+                    )
+                guest_sess.ai_replies_used += 1
+                db.add(user_msg)
+                await db.commit()
+                await db.refresh(user_msg)
+                user_msg_reserved = True
+            elif not auth_context.is_guest and not auth_context.user.is_superuser:
+                await db.execute(
+                    select(User).where(User.id == auth_context.user.id).with_for_update()
+                )
+                await enforce_user_daily_quota(db, auth_context.user, config)
+                db.add(user_msg)
+                await db.commit()
+                await db.refresh(user_msg)
+                user_msg_reserved = True
+            else:
+                db.add(user_msg)
+                await db.commit()
+                await db.refresh(user_msg)
+                user_msg_reserved = True
+        except Exception:
+            await GenerationConcurrencyManager.release(rate_entity_key)
+            raise
 
-        # 6b. Short-Term Sliding-Window Rate Limit Check (5 attempts / 60s for auth, 3 attempts / 60s for guest)
-        rate_entity_key = f"guest:{user_id_val}" if auth_context.is_guest else f"user:{user_id_val}"
-        max_rate_attempts = 3 if auth_context.is_guest else 5
-        from app.core.ai_rate_limit import GenerationRateLimiter
-        from app.core.concurrency import GenerationConcurrencyManager
-        allowed, retry_after = await GenerationRateLimiter.check_and_record(rate_entity_key, max_rate_attempts, 60)
-        if not allowed:
-            logger.warning(f"generation_failed generation_id={gen_id} reason=rate_limit_exceeded retry_after={retry_after}")
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Rate limit exceeded. Maximum allowed is {max_rate_attempts} requests per 60 seconds.",
-                headers={
-                    "X-Error-Code": "AI_RATE_LIMITED",
-                    "Retry-After": str(retry_after),
-                },
-            )
-
-        # 6c. Active Concurrency Check (Max 2 for auth users, 1 for guests)
-        max_concurrency = 1 if auth_context.is_guest else 2
-        concurrency_acquired = await GenerationConcurrencyManager.acquire(rate_entity_key, max_concurrency)
-        if not concurrency_acquired:
-            logger.warning(f"generation_failed generation_id={gen_id} reason=concurrency_limit_exceeded")
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Maximum concurrent AI generation requests reached. Please wait for active request to finish.",
-                headers={
-                    "X-Error-Code": "AI_CONCURRENCY_LIMITED",
-                    "Retry-After": "2",
-                },
-            )
-
-        # 7. Model Routing & Token Policy
+        # 9. Model Routing & Token Policy
         is_vip = not auth_context.is_guest and getattr(auth_context.user, "is_premium", False)
         tier_policy = ConversationUsagePolicy.get_tier_policy(is_vip, config)
         max_output_tokens = tier_policy["max_output_tokens"]
@@ -246,7 +250,7 @@ class ConversationGenerationService:
 
         if len(past_messages) >= 20 and len(past_messages) % 20 == 0:
             raw_msgs = [{"sender": m.sender, "content": m.content} for m in past_messages[-20:]]
-            conv.summary = summarize_conversation_history(
+            conv.summary = await summarize_conversation_history(
                 character_name=conv.character.name,
                 system_prompt=conv.character.system_prompt,
                 existing_summary=conv.summary,
@@ -418,7 +422,36 @@ class ConversationGenerationService:
         if config:
             await check_global_ai_capacity(db, config)
 
-        # 5. Quota Check & Atomic Row Reservation (Guest vs User)
+        # 5. Short-Term Sliding-Window Rate Limit Check (5 attempts / 60s for auth, 3 attempts / 60s for guest)
+        rate_entity_key = f"guest:{user_id_val}" if auth_context.is_guest else f"user:{user_id_val}"
+        max_rate_attempts = 3 if auth_context.is_guest else 5
+        allowed, retry_after = await GenerationRateLimiter.check_and_record(rate_entity_key, max_rate_attempts, 60)
+        if not allowed:
+            logger.warning(f"generation_failed_stream generation_id={gen_id} reason=rate_limit_exceeded retry_after={retry_after}")
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded. Maximum allowed is {max_rate_attempts} requests per 60 seconds.",
+                headers={
+                    "X-Error-Code": "AI_RATE_LIMITED",
+                    "Retry-After": str(retry_after),
+                },
+            )
+
+        # 6. Active Concurrency Check (Max 2 for auth users, 1 for guests)
+        max_concurrency = 1 if auth_context.is_guest else 2
+        concurrency_acquired = await GenerationConcurrencyManager.acquire(rate_entity_key, max_concurrency)
+        if not concurrency_acquired:
+            logger.warning(f"generation_failed_stream generation_id={gen_id} reason=concurrency_limit_exceeded")
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Maximum concurrent AI generation requests reached. Please wait for active request to finish.",
+                headers={
+                    "X-Error-Code": "AI_CONCURRENCY_LIMITED",
+                    "Retry-After": "2",
+                },
+            )
+
+        # 7. Quota Check & Atomic Row Reservation (Guest vs User)
         user_msg_reserved = False
         user_msg = Message(
             conversation_id=conv.id,
@@ -433,71 +466,44 @@ class ConversationGenerationService:
             cost_usd=0.0,
         )
 
-        if auth_context.is_guest and auth_context.guest_session:
-            sess_res = await db.execute(
-                select(GuestSession).where(GuestSession.id == auth_context.guest_session.id).with_for_update()
-            )
-            guest_sess = sess_res.scalar_one_or_none() or auth_context.guest_session
-            guest_limit = config.guest_ai_replies_limit if config else 1
-            if guest_sess.ai_replies_used >= guest_limit:
-                logger.warning(f"generation_failed_stream generation_id={gen_id} reason=guest_quota_exceeded")
-                raise HTTPException(
-                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail="Guest trial reply limit reached. Please register or log in to unlock unlimited conversations.",
-                    headers={"X-Error-Code": "GUEST_QUOTA_EXCEEDED"},
+        try:
+            if auth_context.is_guest and auth_context.guest_session:
+                sess_res = await db.execute(
+                    select(GuestSession).where(GuestSession.id == auth_context.guest_session.id).with_for_update()
                 )
-            guest_sess.ai_replies_used += 1
-            db.add(user_msg)
-            await db.commit()
-            await db.refresh(user_msg)
-            user_msg_reserved = True
-        elif not auth_context.is_guest and not auth_context.user.is_superuser:
-            await db.execute(
-                select(User).where(User.id == auth_context.user.id).with_for_update()
-            )
-            await enforce_user_daily_quota(db, auth_context.user, config)
-            db.add(user_msg)
-            await db.commit()
-            await db.refresh(user_msg)
-            user_msg_reserved = True
-        else:
-            db.add(user_msg)
-            await db.commit()
-            await db.refresh(user_msg)
-            user_msg_reserved = True
+                guest_sess = sess_res.scalar_one_or_none() or auth_context.guest_session
+                guest_limit = config.guest_ai_replies_limit if config else 1
+                if guest_sess.ai_replies_used >= guest_limit:
+                    logger.warning(f"generation_failed_stream generation_id={gen_id} reason=guest_quota_exceeded")
+                    raise HTTPException(
+                        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                        detail="Guest trial reply limit reached. Please register or log in to unlock unlimited conversations.",
+                        headers={"X-Error-Code": "GUEST_QUOTA_EXCEEDED"},
+                    )
+                guest_sess.ai_replies_used += 1
+                db.add(user_msg)
+                await db.commit()
+                await db.refresh(user_msg)
+                user_msg_reserved = True
+            elif not auth_context.is_guest and not auth_context.user.is_superuser:
+                await db.execute(
+                    select(User).where(User.id == auth_context.user.id).with_for_update()
+                )
+                await enforce_user_daily_quota(db, auth_context.user, config)
+                db.add(user_msg)
+                await db.commit()
+                await db.refresh(user_msg)
+                user_msg_reserved = True
+            else:
+                db.add(user_msg)
+                await db.commit()
+                await db.refresh(user_msg)
+                user_msg_reserved = True
+        except Exception:
+            await GenerationConcurrencyManager.release(rate_entity_key)
+            raise
 
-        # 5b. Short-Term Sliding-Window Rate Limit Check (5 attempts / 60s for auth, 3 attempts / 60s for guest)
-        rate_entity_key = f"guest:{user_id_val}" if auth_context.is_guest else f"user:{user_id_val}"
-        max_rate_attempts = 3 if auth_context.is_guest else 5
-        from app.core.ai_rate_limit import GenerationRateLimiter
-        from app.core.concurrency import GenerationConcurrencyManager
-        allowed, retry_after = await GenerationRateLimiter.check_and_record(rate_entity_key, max_rate_attempts, 60)
-        if not allowed:
-            logger.warning(f"generation_failed_stream generation_id={gen_id} reason=rate_limit_exceeded retry_after={retry_after}")
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Rate limit exceeded. Maximum allowed is {max_rate_attempts} requests per 60 seconds.",
-                headers={
-                    "X-Error-Code": "AI_RATE_LIMITED",
-                    "Retry-After": str(retry_after),
-                },
-            )
-
-        # 5c. Active Concurrency Check (Max 2 for auth users, 1 for guests)
-        max_concurrency = 1 if auth_context.is_guest else 2
-        concurrency_acquired = await GenerationConcurrencyManager.acquire(rate_entity_key, max_concurrency)
-        if not concurrency_acquired:
-            logger.warning(f"generation_failed_stream generation_id={gen_id} reason=concurrency_limit_exceeded")
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Maximum concurrent AI generation requests reached. Please wait for active request to finish.",
-                headers={
-                    "X-Error-Code": "AI_CONCURRENCY_LIMITED",
-                    "Retry-After": "2",
-                },
-            )
-
-        # 6. Model Routing & Token Policy
+        # 8. Model Routing & Token Policy
         is_vip = not auth_context.is_guest and getattr(auth_context.user, "is_premium", False)
         tier_policy = ConversationUsagePolicy.get_tier_policy(is_vip, config)
         max_output_tokens = tier_policy["max_output_tokens"]
@@ -519,7 +525,7 @@ class ConversationGenerationService:
 
         if len(past_messages) >= 20 and len(past_messages) % 20 == 0:
             raw_msgs = [{"sender": m.sender, "content": m.content} for m in past_messages[-20:]]
-            conv.summary = summarize_conversation_history(
+            conv.summary = await summarize_conversation_history(
                 character_name=conv.character.name,
                 system_prompt=conv.character.system_prompt,
                 existing_summary=conv.summary,

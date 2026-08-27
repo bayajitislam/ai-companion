@@ -44,9 +44,14 @@ async def setup_db(monkeypatch):
     monkeypatch.setattr("app.services.email.send_otp_email", mock_send_otp_email)
     monkeypatch.setattr("app.api.v1.endpoints.auth.send_otp_email", mock_send_otp_email)
 
+    # Reset in-memory config cache for test isolation
+    from app.api.deps import invalidate_system_config_cache
+    invalidate_system_config_cache()
+
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield
+    invalidate_system_config_cache()
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 

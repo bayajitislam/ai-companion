@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin_user, get_db
+from app.api.deps import get_current_admin_user, get_db, invalidate_system_config_cache
 from app.core.config import settings
 from app.models.config import AppConfig
 from app.models.user import User
@@ -217,6 +217,7 @@ async def update_app_config(
     if changed_fields:
         await db.commit()
         await db.refresh(config)
+        invalidate_system_config_cache()
         await log_admin_action(
             db=db,
             admin_user=admin_user,

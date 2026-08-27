@@ -180,10 +180,11 @@ async def test_idempotency_prevents_duplicate_ai_generation(client: AsyncClient,
         assert mock_ai.call_count == 1
 
 
-def test_summarization_failure_does_not_crash():
+@pytest.mark.asyncio
+async def test_summarization_failure_does_not_crash():
     """Verify memory summarization failure returns fallback without raising uncaught exception."""
     with patch("google.genai.Client", side_effect=Exception("Summarization API error")):
-        summary = summarize_conversation_history(
+        summary = await summarize_conversation_history(
             character_name="Aiko",
             system_prompt="Prompt",
             existing_summary="Past memory.",

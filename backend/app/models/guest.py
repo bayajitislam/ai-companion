@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UUID
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base
@@ -59,6 +59,10 @@ class GuestSession(Base):
 
 class AnalyticsEvent(Base):
     __tablename__ = "analytics_events"
+
+    __table_args__ = (
+        Index("ix_analytics_events_created_at_event", "created_at", "event_name"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
