@@ -18,6 +18,9 @@ class AppConfigBase(BaseModel):
     vip_daily_ai_limit: int = 500
     maintenance_mode: bool = False
     daily_streak_banner_enabled: bool = True
+    guest_experience_enabled: bool = True
+    guest_avatar_url: Optional[str] = None
+    interstitial_ad_frequency: int = 10
     ai_generation_enabled: bool = True
 
     # App Release Version Control (Soft & Hard Updates)
@@ -83,8 +86,10 @@ class AppConfigUpdate(BaseModel):
     ad_interstitial_unit_id: Optional[str] = None
     ad_rewarded_unit_id: Optional[str] = None
     max_daily_free_messages: Optional[int] = Field(None, ge=0)
+    guest_experience_enabled: Optional[bool] = None
     guest_ai_replies_limit: Optional[int] = Field(None, ge=0)
     guest_avatar_url: Optional[str] = None
+    interstitial_ad_frequency: Optional[int] = Field(None, ge=1)
     rewarded_ad_bonus_messages: Optional[int] = Field(None, ge=0)
     rewarded_ads_enabled: Optional[bool] = None
     vip_limits_enabled: Optional[bool] = None

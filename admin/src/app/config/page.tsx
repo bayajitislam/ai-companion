@@ -17,15 +17,14 @@ import {
   Lock,
   Sliders,
   RefreshCw,
-  Server,
-  Flame,
   Layers,
-  Radio,
-  ExternalLink,
+  Sparkles,
+  Users,
+  Flame,
 } from "lucide-react";
 
 const PROVIDER_OPTIONS = [
-  { id: "gemini", name: "Google Gemini AI", models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-flash-latest"] },
+  { id: "gemini", name: "Google Gemini AI", models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-flash-latest", "gemini-3.1-flash-lite"] },
   { id: "openai", name: "OpenAI GPT-4", models: ["gpt-4o-mini", "gpt-4o"] },
   { id: "deepseek", name: "DeepSeek Engine", models: ["deepseek-chat", "deepseek-reasoner"] },
   { id: "openrouter", name: "OpenRouter / Custom AI", models: ["moonshot-v1-8k", "meta-llama/llama-3.3-70b-instruct"] },
@@ -37,6 +36,7 @@ const CONFIG_TABS = [
   { id: "version", label: "App Version Control", icon: Smartphone },
   { id: "routing", label: "AI Model Routing", icon: Sliders },
   { id: "protection", label: "Limits & Circuit Breaker", icon: Zap },
+  { id: "guest", label: "Guest & Retention", icon: Sparkles },
   { id: "admob", label: "AdMob Monetization", icon: DollarSign },
 ];
 
@@ -53,8 +53,11 @@ export default function ConfigPage() {
   const [bannerId, setBannerId] = useState("");
   const [interstitialId, setInterstitialId] = useState("");
   const [rewardedId, setRewardedId] = useState("");
+  const [interstitialAdFrequency, setInterstitialAdFrequency] = useState(10);
   const [maxFreeMsgs, setMaxFreeMsgs] = useState(50);
+  const [guestExperienceEnabled, setGuestExperienceEnabled] = useState(true);
   const [guestAiRepliesLimit, setGuestAiRepliesLimit] = useState(1);
+  const [guestAvatarUrl, setGuestAvatarUrl] = useState("");
   const [rewardedAdBonusMsgs, setRewardedAdBonusMsgs] = useState(5);
   const [rewardedAdsEnabled, setRewardedAdsEnabled] = useState(true);
   const [vipLimitsEnabled, setVipLimitsEnabled] = useState(false);
@@ -84,8 +87,11 @@ export default function ConfigPage() {
     if (data.ad_banner_unit_id !== undefined) setBannerId(data.ad_banner_unit_id || "");
     if (data.ad_interstitial_unit_id !== undefined) setInterstitialId(data.ad_interstitial_unit_id || "");
     if (data.ad_rewarded_unit_id !== undefined) setRewardedId(data.ad_rewarded_unit_id || "");
+    if (data.interstitial_ad_frequency !== undefined) setInterstitialAdFrequency(data.interstitial_ad_frequency ?? 10);
     if (data.max_daily_free_messages !== undefined) setMaxFreeMsgs(data.max_daily_free_messages);
+    if (data.guest_experience_enabled !== undefined) setGuestExperienceEnabled(data.guest_experience_enabled ?? true);
     if (data.guest_ai_replies_limit !== undefined) setGuestAiRepliesLimit(data.guest_ai_replies_limit ?? 1);
+    if (data.guest_avatar_url !== undefined) setGuestAvatarUrl(data.guest_avatar_url || "");
     if (data.rewarded_ad_bonus_messages !== undefined) setRewardedAdBonusMsgs(data.rewarded_ad_bonus_messages ?? 5);
     if (data.rewarded_ads_enabled !== undefined) setRewardedAdsEnabled(data.rewarded_ads_enabled ?? true);
     if (data.vip_limits_enabled !== undefined) setVipLimitsEnabled(data.vip_limits_enabled ?? false);
@@ -146,6 +152,37 @@ export default function ConfigPage() {
     }
   };
 
+  const handleSaveAllConfig = async () => {
+    const fullPayload: Partial<AppConfig> = {
+      admob_enabled: admobEnabled,
+      ad_banner_unit_id: bannerId,
+      ad_interstitial_unit_id: interstitialId,
+      ad_rewarded_unit_id: rewardedId,
+      interstitial_ad_frequency: Number(interstitialAdFrequency),
+      max_daily_free_messages: Number(maxFreeMsgs),
+      guest_experience_enabled: guestExperienceEnabled,
+      guest_ai_replies_limit: Number(guestAiRepliesLimit),
+      guest_avatar_url: guestAvatarUrl || undefined,
+      rewarded_ad_bonus_messages: Number(rewardedAdBonusMsgs),
+      rewarded_ads_enabled: rewardedAdsEnabled,
+      vip_limits_enabled: vipLimitsEnabled,
+      vip_daily_ai_limit: Number(vipDailyLimit),
+      maintenance_mode: maintenanceMode,
+      daily_streak_banner_enabled: dailyStreakBannerEnabled,
+      ai_generation_enabled: aiGenerationEnabled,
+      global_daily_ai_limit: Number(globalDailyLimit),
+      min_supported_version: minSupportedVersion,
+      latest_version: latestVersion,
+      force_update_message: forceUpdateMessage,
+      play_store_url: playStoreUrl,
+      free_user_provider: freeProvider,
+      free_user_model: freeModel,
+      vip_user_provider: vipProvider,
+      vip_user_model: vipModel,
+    };
+    await savePartialConfig(fullPayload, "All Remote Configuration");
+  };
+
   const getAvailableModels = (prov: string) => {
     const p = PROVIDER_OPTIONS.find((o) => o.id === prov);
     return p ? p.models : ["gemini-2.5-flash"];
@@ -167,11 +204,11 @@ export default function ConfigPage() {
             </span>
           </div>
           <p className="text-xs md:text-sm text-[var(--muted)] mt-1">
-            Manage operational parameters, AdMob unit IDs, version constraints, model routing, and environment health.
+            Manage operational parameters, streak bonuses, AdMob units, version constraints, model routing, and environment health.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <button
             onClick={fetchConfig}
             disabled={loading}
@@ -179,6 +216,15 @@ export default function ConfigPage() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-indigo-500" : ""}`} />
             <span>Refresh</span>
+          </button>
+
+          <button
+            onClick={handleSaveAllConfig}
+            disabled={Boolean(savingSection)}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{savingSection === "All Remote Configuration" ? "Saving All..." : "Save All Configuration"}</span>
           </button>
         </div>
       </div>
@@ -501,7 +547,7 @@ export default function ConfigPage() {
             </div>
           )}
 
-          {/* 4. EMERGENCY CIRCUIT BREAKER & COST PROTECTION */}
+          {/* 4. EMERGENCY CIRCUIT BREAKER & RATE LIMITS */}
           {(activeTab === "all" || activeTab === "protection") && (
             <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
@@ -514,7 +560,7 @@ export default function ConfigPage() {
                       Emergency Circuit Breaker & Platform Limits
                     </h2>
                     <p className="text-xs text-[var(--muted)]">
-                      Halt platform-wide AI generation or configure daily quota ceilings.
+                      Halt platform-wide AI generation, schedule maintenance, or configure daily message caps.
                     </p>
                   </div>
                 </div>
@@ -528,12 +574,8 @@ export default function ConfigPage() {
                         global_daily_ai_limit: Number(globalDailyLimit),
                         maintenance_mode: maintenanceMode,
                         max_daily_free_messages: Number(maxFreeMsgs),
-                        guest_ai_replies_limit: Number(guestAiRepliesLimit),
-                        rewarded_ad_bonus_messages: Number(rewardedAdBonusMsgs),
-                        rewarded_ads_enabled: rewardedAdsEnabled,
                         vip_limits_enabled: vipLimitsEnabled,
                         vip_daily_ai_limit: Number(vipDailyLimit),
-                        daily_streak_banner_enabled: dailyStreakBannerEnabled,
                       },
                       "System Protection"
                     )
@@ -541,7 +583,7 @@ export default function ConfigPage() {
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>{savingSection === "System Protection" ? "Saving..." : "Save Protection"}</span>
+                  <span>{savingSection === "System Protection" ? "Saving..." : "Save Protection Limits"}</span>
                 </button>
               </div>
 
@@ -586,46 +628,6 @@ export default function ConfigPage() {
                   <Switch checked={maintenanceMode} onChange={setMaintenanceMode} />
                 </div>
 
-                {/* Daily Streak Retention */}
-                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
-                  <div>
-                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
-                      <span>Daily Streak Retention Banner</span>
-                      {dailyStreakBannerEnabled ? (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                          SHOWN
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-500/10 text-zinc-500 border border-zinc-500/20">
-                          HIDDEN
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[11px] text-[var(--muted)]">Controls whether login streak bonus displays on the client home screen.</span>
-                  </div>
-                  <Switch checked={dailyStreakBannerEnabled} onChange={setDailyStreakBannerEnabled} />
-                </div>
-
-                {/* Rewarded Ads Toggle */}
-                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
-                  <div>
-                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
-                      <span>Rewarded Ads Bonus Messages</span>
-                      {rewardedAdsEnabled ? (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                          ENABLED
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                          DISABLED
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[11px] text-[var(--muted)]">Allow free tier users to watch ads for bonus message quota.</span>
-                  </div>
-                  <Switch checked={rewardedAdsEnabled} onChange={setRewardedAdsEnabled} />
-                </div>
-
                 {/* VIP Limit Enforcement */}
                 <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] md:col-span-2">
                   <div>
@@ -647,7 +649,7 @@ export default function ConfigPage() {
                 </div>
 
                 <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
-                  <label className="block text-xs font-semibold text-[var(--foreground)]">Max Daily Free Messages</label>
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Max Daily Free Messages Per User</label>
                   <input
                     type="number"
                     value={maxFreeMsgs}
@@ -657,28 +659,18 @@ export default function ConfigPage() {
                 </div>
 
                 <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
-                  <label className="block text-xs font-semibold text-amber-600 dark:text-amber-400">Guest Trial AI Message Limit</label>
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">VIP User Daily Message Cap (If Limited)</label>
                   <input
                     type="number"
-                    min="0"
-                    value={guestAiRepliesLimit}
-                    onChange={(e) => setGuestAiRepliesLimit(Number(e.target.value))}
-                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-amber-600 dark:text-amber-400 font-mono text-xs font-bold focus:border-amber-500 outline-none"
+                    value={vipDailyLimit}
+                    onChange={(e) => setVipDailyLimit(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-indigo-600 dark:text-indigo-400 font-mono text-xs font-bold focus:border-indigo-500 outline-none"
+                    disabled={!vipLimitsEnabled}
                   />
                 </div>
 
-                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
-                  <label className="block text-xs font-semibold text-[var(--foreground)]">Rewarded Ad Bonus (+Messages / View)</label>
-                  <input
-                    type="number"
-                    value={rewardedAdBonusMsgs}
-                    onChange={(e) => setRewardedAdBonusMsgs(Number(e.target.value))}
-                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-emerald-600 dark:text-emerald-400 font-mono text-xs font-bold focus:border-emerald-500 outline-none"
-                  />
-                </div>
-
-                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
-                  <label className="block text-xs font-semibold text-[var(--foreground)]">Global Daily Platform Limit</label>
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5 md:col-span-2">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Global Platform Daily AI Message Threshold</label>
                   <input
                     type="number"
                     value={globalDailyLimit}
@@ -690,7 +682,115 @@ export default function ConfigPage() {
             </div>
           )}
 
-          {/* 5. ADMOB MONETIZATION PROTOCOLS */}
+          {/* 5. GUEST TRIAL, DAILY STREAK BANNER & RETENTION */}
+          {(activeTab === "all" || activeTab === "guest") && (
+            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm md:text-base font-bold text-[var(--foreground)] flex items-center gap-2">
+                      Guest Trial Experience & Retention Streaks
+                    </h2>
+                    <p className="text-xs text-[var(--muted)]">
+                      Configure guest onboarding limits, default companion avatar, and daily login streak banner display.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  disabled={savingSection === "Guest & Retention"}
+                  onClick={() =>
+                    savePartialConfig(
+                      {
+                        daily_streak_banner_enabled: dailyStreakBannerEnabled,
+                        guest_experience_enabled: guestExperienceEnabled,
+                        guest_ai_replies_limit: Number(guestAiRepliesLimit),
+                        guest_avatar_url: guestAvatarUrl || undefined,
+                      },
+                      "Guest & Retention"
+                    )
+                  }
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingSection === "Guest & Retention" ? "Saving..." : "Save Guest & Retention"}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Daily Streak Retention Master Toggle */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
+                  <div>
+                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
+                      <Flame className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Daily Streak Banner & Milestone Bonuses</span>
+                      {dailyStreakBannerEnabled ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          SHOWN
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-500/10 text-zinc-500 border border-zinc-500/20">
+                          HIDDEN
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">Controls whether the login streak retention banner appears on the client home screen.</span>
+                  </div>
+                  <Switch checked={dailyStreakBannerEnabled} onChange={setDailyStreakBannerEnabled} />
+                </div>
+
+                {/* Guest Experience Toggle */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
+                  <div>
+                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
+                      <Users className="w-3.5 h-3.5 text-indigo-500" />
+                      <span>Guest Mode Onboarding</span>
+                      {guestExperienceEnabled ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          ENABLED
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          DISABLED
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">Allows unauthenticated new users to sample AI chat before creating an account.</span>
+                  </div>
+                  <Switch checked={guestExperienceEnabled} onChange={setGuestExperienceEnabled} />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-amber-600 dark:text-amber-400">Guest Trial AI Message Limit</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={guestAiRepliesLimit}
+                    onChange={(e) => setGuestAiRepliesLimit(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-amber-600 dark:text-amber-400 font-mono text-xs font-bold focus:border-amber-500 outline-none"
+                  />
+                  <span className="text-[11px] text-[var(--muted-soft)] block">Number of free trial replies permitted before signup wall.</span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Guest Default Avatar URL (Optional)</label>
+                  <input
+                    type="text"
+                    value={guestAvatarUrl}
+                    onChange={(e) => setGuestAvatarUrl(e.target.value)}
+                    placeholder="https://res.cloudinary.com/..."
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-indigo-500 outline-none"
+                  />
+                  <span className="text-[11px] text-[var(--muted-soft)] block">Default image displayed for guest visitor profiles.</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 6. ADMOB MONETIZATION PROTOCOLS */}
           {(activeTab === "all" || activeTab === "admob") && (
             <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
@@ -703,7 +803,7 @@ export default function ConfigPage() {
                       Google AdMob Monetization Protocols
                     </h2>
                     <p className="text-xs text-[var(--muted)]">
-                      Remote AdMob ad unit IDs and master monetization toggle for mobile clients.
+                      Remote AdMob ad unit IDs, interstitial trigger frequency, and rewarded video bonus quotas.
                     </p>
                   </div>
                 </div>
@@ -717,6 +817,9 @@ export default function ConfigPage() {
                         ad_banner_unit_id: bannerId,
                         ad_interstitial_unit_id: interstitialId,
                         ad_rewarded_unit_id: rewardedId,
+                        interstitial_ad_frequency: Number(interstitialAdFrequency),
+                        rewarded_ads_enabled: rewardedAdsEnabled,
+                        rewarded_ad_bonus_messages: Number(rewardedAdBonusMsgs),
                       },
                       "AdMob Monetization"
                     )
@@ -729,12 +832,56 @@ export default function ConfigPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] md:col-span-2">
+                {/* Master Switch */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
                   <div>
                     <span className="font-bold text-[var(--foreground)] block text-xs">AdMob SDK Master Switch</span>
                     <span className="text-[11px] text-[var(--muted)]">Globally toggles all mobile banner, interstitial, and rewarded ad placements.</span>
                   </div>
                   <Switch checked={admobEnabled} onChange={setAdmobEnabled} />
+                </div>
+
+                {/* Rewarded Ads Master Toggle */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
+                  <div>
+                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
+                      <span>Rewarded Ads Bonus Quota</span>
+                      {rewardedAdsEnabled ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          ENABLED
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          DISABLED
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">Allows free users to watch video ads to earn bonus daily messages.</span>
+                  </div>
+                  <Switch checked={rewardedAdsEnabled} onChange={setRewardedAdsEnabled} />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400">Rewarded Ad Bonus (+Messages / View)</label>
+                  <input
+                    type="number"
+                    value={rewardedAdBonusMsgs}
+                    onChange={(e) => setRewardedAdBonusMsgs(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-emerald-600 dark:text-emerald-400 font-mono text-xs font-bold focus:border-emerald-500 outline-none"
+                  />
+                  <span className="text-[11px] text-[var(--muted-soft)] block">Credits granted per rewarded ad completion.</span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Interstitial Ad Message Frequency</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={interstitialAdFrequency}
+                    onChange={(e) => setInterstitialAdFrequency(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs font-bold focus:border-indigo-500 outline-none"
+                  />
+                  <span className="text-[11px] text-[var(--muted-soft)] block">Shows full-screen ad after every N user messages (default 10).</span>
                 </div>
 
                 <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">

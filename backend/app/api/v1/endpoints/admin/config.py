@@ -167,7 +167,10 @@ async def update_app_config(
         "ad_interstitial_unit_id",
         "ad_rewarded_unit_id",
         "max_daily_free_messages",
+        "guest_experience_enabled",
         "guest_ai_replies_limit",
+        "guest_avatar_url",
+        "interstitial_ad_frequency",
         "rewarded_ad_bonus_messages",
         "rewarded_ads_enabled",
         "vip_limits_enabled",
@@ -194,6 +197,7 @@ async def update_app_config(
     numeric_checks = {
         "max_daily_free_messages": 0,
         "guest_ai_replies_limit": 0,
+        "interstitial_ad_frequency": 1,
         "rewarded_ad_bonus_messages": 0,
         "vip_daily_ai_limit": 0,
         "global_daily_ai_limit": 1,
