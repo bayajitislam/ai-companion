@@ -2,8 +2,8 @@
 used across all admin sub-routers.
 """
 import uuid
-from typing import Any, Optional
-from pydantic import BaseModel
+from typing import Any, Optional, List
+from pydantic import BaseModel, field_validator
 
 from app.models.config import AppConfig
 from app.schemas.config import AppConfigResponse
@@ -120,13 +120,17 @@ class AdminCharacterResponse(BaseModel):
     id: uuid.UUID
     name: str
     title: str
+    tagline: str | None = None
     description: str | None = None
     system_prompt: str
     greeting: str | None = None
     avatar_url: str | None = None
+    banner_url: str | None = None
+    personality_tags: List[str] | None = None
+    relationship_status: str | None = None
     category: str = "General"
     is_public: bool
-    access_level: str = "GUEST_ALLOWED"
+    access_level: str = "FREE"
     is_featured: bool = False
     is_active: bool = True
     approval_status: str = "approved"
@@ -136,6 +140,21 @@ class AdminCharacterResponse(BaseModel):
     creator_id: uuid.UUID | None = None
     creator_email: str | None = None
     created_at: Any
+
+    @field_validator("personality_tags", mode="before")
+    @classmethod
+    def parse_personality_tags(cls, v):
+        if isinstance(v, str):
+            if not v.strip():
+                return []
+            try:
+                import json
+                parsed = json.loads(v)
+                if isinstance(parsed, list):
+                    return [str(x) for x in parsed]
+            except Exception:
+                return [x.strip() for x in v.split(",") if x.strip()]
+        return v
 
 
 class AdminPopularCharacterResponse(BaseModel):

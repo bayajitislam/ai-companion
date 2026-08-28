@@ -18,6 +18,7 @@ from app.core.conversation_policy import (
     ConversationUsagePolicy,
     MAX_USER_MESSAGE_CHARS,
     RECENT_MESSAGES_LIMIT,
+    format_clean_user_display_name,
 )
 from app.core.quota import check_global_ai_capacity, enforce_user_daily_quota
 from app.models.character import Character
@@ -273,12 +274,24 @@ class ConversationGenerationService:
         ]
 
         # 9. AI Provider Gateway Call (Guaranteed Concurrency Release in finally block)
+        raw_name = (
+            auth_context.guest_session.full_name
+            if auth_context.is_guest and hasattr(auth_context.guest_session, "full_name") and auth_context.guest_session.full_name
+            else (auth_context.user.full_name or getattr(auth_context.user, "username", None) or getattr(auth_context.user, "email", None) or "friend")
+        )
+        user_display_name = format_clean_user_display_name(raw_name, first_name_only=True)
+        personalized_system_prompt = (
+            f"{conv.character.system_prompt}\n\n"
+            f"User Context: You are chatting with {user_display_name}. "
+            f"Address them by their name ({user_display_name}) naturally when appropriate. Never write their name in all uppercase."
+        )
+
         try:
             try:
                 ai_data = await generate_companion_ai_response(
                     provider=provider,
                     model_name=model_name,
-                    system_prompt=conv.character.system_prompt,
+                    system_prompt=personalized_system_prompt,
                     character_name=conv.character.name,
                     message_history=message_history,
                     user_message=user_content_clean,
@@ -554,11 +567,16 @@ class ConversationGenerationService:
             for m in recent_messages[:-1]
         ]
 
-        user_display_name = "friend" if auth_context.is_guest else (auth_context.user.full_name or auth_context.user.email or "friend")
+        raw_name = (
+            auth_context.guest_session.full_name
+            if auth_context.is_guest and hasattr(auth_context.guest_session, "full_name") and auth_context.guest_session.full_name
+            else (auth_context.user.full_name or getattr(auth_context.user, "username", None) or getattr(auth_context.user, "email", None) or "friend")
+        )
+        user_display_name = format_clean_user_display_name(raw_name, first_name_only=True)
         personalized_system_prompt = (
             f"{conv.character.system_prompt}\n\n"
             f"User Context: You are chatting with {user_display_name}. "
-            f"Address them by their name ({user_display_name}) naturally when appropriate."
+            f"Address them by their name ({user_display_name}) naturally when appropriate. Never write their name in all uppercase."
         )
 
         # 8. Yield Stream Chunks token-by-token (Guaranteed Concurrency Release in finally block)

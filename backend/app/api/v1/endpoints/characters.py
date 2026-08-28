@@ -800,6 +800,13 @@ async def update_character(
     if character.creator_id != current_user.id and not current_user.is_superuser:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to modify this character.")
 
+    is_vip = current_user.is_premium or current_user.is_superuser
+    if not is_vip:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Free tier companions cannot be edited after creation. Upgrade to Premium VIP to edit and customize companions.",
+        )
+
     if character.is_public and not current_user.is_superuser:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Published public characters cannot be edited after submission.")
 
@@ -841,6 +848,13 @@ async def delete_character(
 
     if character.creator_id != current_user.id and not current_user.is_superuser:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to delete this character.")
+
+    is_vip = current_user.is_premium or current_user.is_superuser
+    if not is_vip:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Free tier companions cannot be deleted. Upgrade to Premium VIP to manage and delete companions.",
+        )
 
     character.is_deleted = True
     character.is_active = False

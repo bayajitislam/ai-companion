@@ -29,22 +29,25 @@ from app.services.ai_gateway import (
     generate_companion_ai_response,
     generate_companion_ai_response_stream,
 )
+from app.core.conversation_policy import format_clean_user_display_name
 from app.services.gemini import summarize_conversation_history
 
 router = APIRouter()
 
 
 def resolve_formatted_greeting(character: Character, auth_context: AuthContext) -> str:
-    """Extract display name, pick a candidate greeting from multiline/JSON array, and substitute {user_name}."""
+    """Extract display name, title-case & clean user name, pick a candidate greeting, and substitute placeholders."""
     if not character or not character.greeting:
         return f"Hello! I'm {character.name if character else 'your companion'}. Happy to talk with you! 💕"
 
-    # Resolve display name
+    # Resolve display name (e.g. "BAYAJIT ISLAM" -> "Bayajit")
     if auth_context.is_guest:
-        user_name = auth_context.guest_session.full_name if hasattr(auth_context.guest_session, "full_name") and auth_context.guest_session.full_name else "friend"
+        raw_name = auth_context.guest_session.full_name if hasattr(auth_context.guest_session, "full_name") and auth_context.guest_session.full_name else "friend"
     else:
         user = auth_context.user
-        user_name = user.full_name or getattr(user, "username", None) or "friend"
+        raw_name = user.full_name or getattr(user, "username", None) or getattr(user, "email", None) or "friend"
+
+    user_name = format_clean_user_display_name(raw_name, first_name_only=True)
 
     raw_greeting = character.greeting.strip()
     candidate_greetings = []
@@ -67,8 +70,15 @@ def resolve_formatted_greeting(character: Character, auth_context: AuthContext) 
 
     selected = random.choice(candidate_greetings) if candidate_greetings else raw_greeting
 
-    # Template replacement
-    return selected.replace("{user_name}", user_name)
+    # Template replacement (supports {user_name}, {{user_name}}, {user}, {{user}})
+    return (
+        selected
+        .replace("{{user_name}}", user_name)
+        .replace("{user_name}", user_name)
+        .replace("{{user}}", user_name)
+        .replace("{user}", user_name)
+    )
+
 
 
 

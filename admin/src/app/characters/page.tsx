@@ -253,7 +253,8 @@ export default function CharactersPage() {
     setBannerUrl(char.banner_url || "");
     setBannerUrlInput(char.banner_url || "");
     setIsPublic(char.is_public ?? true);
-    setAccessLevel((char.access_level as any) || "free");
+    const rawAccess = (char.access_level || "").toLowerCase();
+    setAccessLevel(rawAccess.includes("vip") ? "vip" : "free");
     setIsFeatured(char.is_featured ?? false);
     setIsActive(char.is_active ?? true);
 
@@ -278,16 +279,16 @@ export default function CharactersPage() {
       setPendingCharacters(pendingRes.data);
       setPopularCharacters(popRes.data);
 
-      const existingCats = Array.from(
+      const dynamicCats = Array.from(
         new Set([
           ...DEFAULT_CATEGORIES,
           ...fetchedChars.map((c) => c.category).filter(Boolean),
         ])
       );
-      setCustomCategories(existingCats);
+      setCustomCategories(dynamicCats);
     } catch (err: any) {
       console.error(err);
-      setToast({ msg: formatApiError(err, "Failed to load character catalog."), type: "error" });
+      setToast({ msg: formatApiError(err, "Failed to load character directory."), type: "error" });
     } finally {
       setLoading(false);
     }
@@ -375,17 +376,17 @@ export default function CharactersPage() {
       const payload = {
         name: name.trim(),
         title: title.trim(),
-        tagline: tagline.trim(),
-        description: description.trim(),
+        tagline: tagline.trim() || null,
+        description: description.trim() || null,
         system_prompt: systemPrompt,
-        greeting,
+        greeting: greeting || null,
         category,
         relationship_status: relationshipStatus || null,
         personality_tags: tagsString || null,
         avatar_url: avatarUrl || null,
         banner_url: bannerUrl || null,
         is_public: isPublic,
-        access_level: accessLevel,
+        access_level: accessLevel === "vip" ? "VIP_REQUIRED" : "FREE",
         is_featured: isFeatured,
         is_active: isActive,
       };
@@ -1369,6 +1370,35 @@ export default function CharactersPage() {
                 </div>
                 {avatarUrl && <MediaPreview url={avatarUrl} type="avatar" />}
               </div>
+
+              {/* Banner Dropzone & Upload (Landscape Hero for Featured Characters) */}
+              <div className="p-3 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">
+                    Banner Image (Landscape Hero Carousel)
+                  </label>
+                  <span className="text-[10px] text-indigo-500 font-medium">Used for Featured Carousel (16:9 or wide)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={bannerUrlInput}
+                    onChange={(e) => setBannerUrlInput(e.target.value)}
+                    placeholder="https://... or upload wide landscape banner"
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none"
+                  />
+                  <Button type="button" variant="secondary" size="sm" onClick={applyBannerUrl}>
+                    Apply
+                  </Button>
+                  <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingBanner ? "Uploading..." : "Upload Banner"}</span>
+                    <input type="file" accept="image/*,.gif" onChange={handleBannerFileUpload} className="hidden" disabled={uploadingBanner} />
+                  </label>
+                </div>
+                {bannerUrl && <MediaPreview url={bannerUrl} type="banner" />}
+              </div>
+
 
               {/* Visibility & Access Toggles */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">

@@ -76,3 +76,30 @@ class ConversationUsagePolicy:
                 "max_user_message_chars": MAX_USER_MESSAGE_CHARS,
                 "recent_messages_limit": RECENT_MESSAGES_LIMIT,
             }
+
+
+def format_clean_user_display_name(raw_name: Optional[str], first_name_only: bool = True) -> str:
+    """Format raw user name string cleanly for AI companion tone & greeting placeholders:
+
+    - 'BAYAJIT ISLAM' -> 'Lashara' (or 'Lashara Nova' if first_name_only=False).
+    - 'lashara' -> 'Lashara'.
+    - 'john.doe@gmail.com' -> 'John'.
+    - Empty / None -> 'friend'.
+    - Prevents all-uppercase shouting and all-lowercase robotic names.
+    """
+    if not raw_name or not str(raw_name).strip():
+        return "friend"
+
+    cleaned = str(raw_name).strip()
+    if "@" in cleaned:
+        cleaned = cleaned.split("@")[0].strip()
+
+    # Split into words, strip common punctuation, and properly title-case each word
+    words = [w.strip("._-!#$*").capitalize() for w in cleaned.split() if w.strip("._-!#$*")]
+    if not words:
+        return "friend"
+
+    if first_name_only:
+        return words[0]
+    return " ".join(words)
+
