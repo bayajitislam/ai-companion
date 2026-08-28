@@ -92,3 +92,9 @@ class CharacterModerationRequest(BaseModel):
     status: str  # "approved" or "rejected"
     reason: Optional[str] = None
 
+
+class PaginatedCharacterResponse(BaseModel):
+    items: List[CharacterResponse]
+    next_cursor: Optional[str] = None
+    has_more: bool = False
+

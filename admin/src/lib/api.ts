@@ -111,6 +111,13 @@ export interface AppConfig {
   force_update_message?: string;
   play_store_url?: string;
 
+  // Home Recommendation & Banner Controls
+  home_recommendations_enabled?: boolean;
+  home_exploration_pct?: number;
+  home_recently_shown_cooldown_hours?: number;
+  promotional_banners_enabled?: boolean;
+  banner_placement_frequency?: number;
+
   // Provider Vault & Model Router Settings
   gemini_api_key?: string;
   openai_api_key?: string;
@@ -697,4 +704,103 @@ export const notificationApi = {
 
   getAnalytics: () =>
     api.get<NotificationAnalyticsResponse>("/admin/notifications/analytics"),
+};
+
+export interface PromotionalBanner {
+  id: string;
+  title: string;
+  media_url: string;
+  media_type: "image" | "gif" | string;
+  destination_url: string;
+  is_active: boolean;
+  start_time?: string | null;
+  end_time?: string | null;
+  created_at: string;
+  updated_at: string;
+  impressions_count?: number;
+  clicks_count?: number;
+  ctr?: number;
+}
+
+export interface BannerAnalyticsItem {
+  banner_id: string;
+  title: string;
+  media_url: string;
+  media_type: string;
+  destination_url: string;
+  is_active: boolean;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+}
+
+export interface BannerAnalyticsSummary {
+  period: string;
+  total_impressions: number;
+  total_clicks: number;
+  average_ctr: number;
+  banners: BannerAnalyticsItem[];
+}
+
+export const bannerApi = {
+  list: () =>
+    api.get<PromotionalBanner[]>("/admin/banners"),
+  getById: (id: string) =>
+    api.get<PromotionalBanner>(`/admin/banners/${id}`),
+  create: (payload: {
+    title: string;
+    media_url: string;
+    media_type: string;
+    destination_url: string;
+    is_active?: boolean;
+    start_time?: string | null;
+    end_time?: string | null;
+  }) =>
+    api.post<PromotionalBanner>("/admin/banners", payload),
+  update: (id: string, payload: Partial<{
+    title: string;
+    media_url: string;
+    media_type: string;
+    destination_url: string;
+    is_active: boolean;
+    start_time?: string | null;
+    end_time?: string | null;
+  }>) =>
+    api.put<PromotionalBanner>(`/admin/banners/${id}`, payload),
+  toggle: (id: string) =>
+    api.patch<PromotionalBanner>(`/admin/banners/${id}/toggle`),
+  delete: (id: string) =>
+    api.delete(`/admin/banners/${id}`),
+  getAnalytics: (period: string = "30d") =>
+    api.get<BannerAnalyticsSummary>(`/admin/banners/analytics?period=${period}`),
+  uploadMedia: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return api.post<{ url: string }>("/uploads/image", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
+};
+
+export interface HomeFeedSettings {
+  recommendations_enabled: boolean;
+  exploration_pct: number;
+  recently_shown_cooldown_hours: number;
+  featured_characters_enabled: boolean;
+  banners_enabled: boolean;
+  banner_placement_frequency: number;
+}
+
+export const homeSettingsApi = {
+  get: () =>
+    api.get<HomeFeedSettings>("/admin/home/settings"),
+  update: (payload: Partial<{
+    recommendations_enabled: boolean;
+    exploration_pct: number;
+    recently_shown_cooldown_hours: number;
+    featured_characters_enabled: boolean;
+    banners_enabled: boolean;
+    banner_placement_frequency: number;
+  }>) =>
+    api.patch<HomeFeedSettings>("/admin/home/settings", payload),
 };

@@ -61,6 +61,28 @@ class AppConfig(Base):
     daily_streak_banner_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False
     )
+    home_featured_characters_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+
+    # Home Recommendation Engine Controls
+    home_recommendations_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    home_exploration_pct: Mapped[int] = mapped_column(
+        Integer, default=20, nullable=False
+    )
+    home_recently_shown_cooldown_hours: Mapped[int] = mapped_column(
+        Integer, default=24, nullable=False
+    )
+
+    # Promotional Banner Global Controls
+    promotional_banners_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    banner_placement_frequency: Mapped[int] = mapped_column(
+        Integer, default=4, nullable=False
+    )
     
     # Guest Experience & Interstitial Ad Remote Controls
     guest_experience_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

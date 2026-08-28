@@ -188,6 +188,13 @@ async def update_app_config(
         "free_user_model",
         "vip_user_provider",
         "vip_user_model",
+        # Home Recommendation Settings
+        "home_recommendations_enabled",
+        "home_exploration_pct",
+        "home_recently_shown_cooldown_hours",
+        # Banner Controls
+        "promotional_banners_enabled",
+        "banner_placement_frequency",
     }
 
     update_data = body.model_dump(exclude_unset=True)
@@ -201,6 +208,9 @@ async def update_app_config(
         "rewarded_ad_bonus_messages": 0,
         "vip_daily_ai_limit": 0,
         "global_daily_ai_limit": 1,
+        "home_exploration_pct": 0,
+        "home_recently_shown_cooldown_hours": 1,
+        "banner_placement_frequency": 2,
     }
     for field, min_val in numeric_checks.items():
         if field in update_data and update_data[field] is not None:

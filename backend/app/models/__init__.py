@@ -12,4 +12,7 @@ from app.models.payment import PaymentTransaction  # noqa
 from app.models.ad_telemetry import AdTelemetryEvent  # noqa
 from app.models.deleted_user_email import DeletedUserEmail  # noqa
 from app.models.notification import NotificationCampaign  # noqa
+from app.models.featured_character import HomeFeaturedCharacter  # noqa
+from app.models.banner import PromotionalBanner, BannerEvent  # noqa
+from app.models.impression import UserCharacterImpression  # noqa
 

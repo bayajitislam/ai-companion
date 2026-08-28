@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { Bot, Loader2 } from "lucide-react";
+import { Bot, Loader2, Sparkles } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 
@@ -64,16 +64,47 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  // Auth loading state
+  // Auth loading state — Ultra-Sleek Linear/Vercel Cinematic Minimalist Loader
   if (loading) {
     return (
-      <div className="min-h-screen bg-[var(--background)] flex flex-col items-center justify-center gap-4 relative z-20">
-        <div className="w-14 h-14 rounded-2xl bg-indigo-600 flex items-center justify-center shadow-xl shadow-indigo-500/20 border border-indigo-400/20">
-          <Bot className="w-8 h-8 text-white" />
+      <div className="min-h-screen bg-[#050507] text-white flex flex-col items-center justify-center relative overflow-hidden select-none">
+        {/* Top Spotlight Flare */}
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-gradient-to-b from-indigo-500/10 via-purple-500/5 to-transparent blur-3xl pointer-events-none" />
+
+        {/* Center Minimalist Floating Orb */}
+        <div className="relative z-10 flex flex-col items-center">
+          {/* Orbital Dual Rings */}
+          <div className="relative w-20 h-20 flex items-center justify-center mb-8">
+            {/* Outer Breathing Ring */}
+            <div className="absolute inset-0 rounded-full border border-indigo-500/20 animate-ping opacity-20" />
+            {/* Spinning Gradient Ring */}
+            <div className="absolute inset-0 rounded-full border border-transparent border-t-indigo-500 border-r-purple-500/40 animate-spin" style={{ animationDuration: "1.2s" }} />
+            {/* Inner Static Glow Ring */}
+            <div className="absolute inset-2 rounded-full border border-zinc-800 bg-zinc-950/80 flex items-center justify-center shadow-inner">
+              <Sparkles className="w-5 h-5 text-indigo-400 animate-pulse" />
+            </div>
+          </div>
+
+          {/* Minimalist Brand Typography */}
+          <div className="space-y-3 text-center">
+            <h1 className="text-sm font-semibold tracking-[0.35em] text-zinc-200 uppercase font-mono">
+              LASHARA
+            </h1>
+
+            {/* Minimalist Status Capsule */}
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/90 border border-zinc-800/80 shadow-lg">
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping" />
+              <span className="text-[11px] font-mono text-zinc-400 tracking-wider">
+                VERIFYING CREDENTIALS
+              </span>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-col items-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
-          <span className="text-xs text-zinc-500">Verifying admin credentials...</span>
+
+        {/* Bottom Minimalist Status Line */}
+        <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-2 text-[10px] font-mono text-zinc-600 tracking-widest uppercase">
+          <span className="w-1 h-1 rounded-full bg-emerald-500" />
+          <span>ENCRYPTED WORKSPACE</span>
         </div>
       </div>
     );

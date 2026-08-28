@@ -207,7 +207,24 @@ body {
   100% { transform: translateX(100%); }
 }
 
-.animate-in      { animation: fadeIn 0.2s ease forwards; }
-.slide-in-bottom { animation: slideInFromBottom 0.25s ease forwards; }
-.slide-in-top    { animation: slideInFromTop 0.2s ease forwards; }
-.shimmer         { animation: shimmer 1.5s infinite; }
+@keyframes indeterminate {
+  0% {
+    margin-left: 0%;
+    margin-right: 100%;
+  }
+  50% {
+    margin-left: 25%;
+    margin-right: 0%;
+  }
+  100% {
+    margin-left: 100%;
+    margin-right: 0%;
+  }
+}
+
+.animate-in            { animation: fadeIn 0.2s ease forwards; }
+.slide-in-bottom       { animation: slideInFromBottom 0.25s ease forwards; }
+.slide-in-top          { animation: slideInFromTop 0.2s ease forwards; }
+.shimmer               { animation: shimmer 1.5s infinite; }
+.animate-indeterminate { animation: indeterminate 1.4s ease-in-out infinite; }
+

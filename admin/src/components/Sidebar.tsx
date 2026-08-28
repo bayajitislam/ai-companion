@@ -22,7 +22,9 @@ import {
   Cpu,
   Filter,
   BarChart3,
+  Megaphone,
   Shield,
+  Home,
   User as UserIcon,
 } from "lucide-react";
 
@@ -45,6 +47,8 @@ const navSections = [
     items: [
       { name: "Users", href: "/users", icon: Users },
       { name: "Characters", href: "/characters", icon: Sparkles },
+      { name: "Home Feed", href: "/home-feed", icon: Home },
+      { name: "Promo Banners", href: "/banners", icon: Megaphone },
       { name: "Reports", href: "/reports", icon: ShieldAlert },
     ],
   },

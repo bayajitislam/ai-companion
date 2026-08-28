@@ -18,6 +18,24 @@ from app.schemas.character import (  # noqa
     CharacterCreate,
     CharacterResponse,
     CharacterUpdate,
+    PaginatedCharacterResponse,
+)
+from app.schemas.featured_character import (  # noqa
+    FeaturedCharacterItem,
+    FeaturedCharacterListResponse,
+    FeaturedCharacterAddRequest,
+    FeaturedCharacterReorderRequest,
+    FeaturedCharacterToggleRequest,
+)
+from app.schemas.banner import (  # noqa
+    BannerBase,
+    BannerCreate,
+    BannerUpdate,
+    BannerResponse,
+    BannerEventCreate,
+    BannerEventResponse,
+    BannerAnalyticsItem,
+    BannerAnalyticsSummary,
 )
 from app.schemas.chat import (  # noqa
     ConversationCreate,

@@ -14,6 +14,9 @@ from .payments import router as payments_router
 from .security import router as security_router
 from .subscriptions import router as subscriptions_router
 from .users import router as users_router
+from .featured_characters import router as featured_characters_router
+from .banners import router as banners_router
+from .home_settings import router as home_settings_router
 
 router = APIRouter()
 
@@ -27,4 +30,7 @@ router.include_router(security_router)
 router.include_router(users_router)
 router.include_router(characters_router)
 router.include_router(notifications_router)
+router.include_router(featured_characters_router, prefix="/home/featured-characters", tags=["admin-featured-characters"])
+router.include_router(banners_router, prefix="/banners", tags=["admin-banners"])
+router.include_router(home_settings_router, tags=["admin-home-settings"])
 
