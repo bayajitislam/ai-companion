@@ -66,7 +66,11 @@ def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
         smtp_port=settings.SMTP_PORT or None,
         smtp_user=settings.SMTP_USER or None,
         smtp_password=mask_secret(settings.SMTP_PASSWORD),
-        smtp_from_email=settings.EMAILS_FROM_EMAIL or None,
+        # App Version & Release Enforcement (from DB)
+        min_supported_version=config.min_supported_version,
+        latest_version=config.latest_version,
+        force_update_message=config.force_update_message,
+        play_store_url=config.play_store_url,
         # Model routing — from DB (admin-configurable)
         free_user_provider=config.free_user_provider,
         free_user_model=config.free_user_model,

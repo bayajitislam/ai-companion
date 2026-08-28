@@ -32,13 +32,13 @@ class AppConfig(Base):
     # AdMob Remote Controls
     admob_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     ad_banner_unit_id: Mapped[str] = mapped_column(
-        String(255), default="ca-app-pub-3940256099942544/6300978111", nullable=False
+        String(255), default="", nullable=False
     )
     ad_interstitial_unit_id: Mapped[str] = mapped_column(
-        String(255), default="ca-app-pub-3940256099942544/1033173712", nullable=False
+        String(255), default="", nullable=False
     )
     ad_rewarded_unit_id: Mapped[str] = mapped_column(
-        String(255), default="ca-app-pub-3940256099942544/5224354917", nullable=False
+        String(255), default="", nullable=False
     )
     max_daily_free_messages: Mapped[int] = mapped_column(
         Integer, default=50, nullable=False

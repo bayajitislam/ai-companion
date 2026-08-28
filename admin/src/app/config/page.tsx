@@ -65,6 +65,34 @@ export default function ConfigPage() {
   const [vipProvider, setVipProvider] = useState("gemini");
   const [vipModel, setVipModel] = useState("gemini-2.5-flash");
 
+  const applyConfigToState = (data: AppConfig) => {
+    setConfig(data);
+    if (data.admob_enabled !== undefined) setAdmobEnabled(data.admob_enabled);
+    if (data.ad_banner_unit_id !== undefined) setBannerId(data.ad_banner_unit_id || "");
+    if (data.ad_interstitial_unit_id !== undefined) setInterstitialId(data.ad_interstitial_unit_id || "");
+    if (data.ad_rewarded_unit_id !== undefined) setRewardedId(data.ad_rewarded_unit_id || "");
+    if (data.max_daily_free_messages !== undefined) setMaxFreeMsgs(data.max_daily_free_messages);
+    if (data.guest_ai_replies_limit !== undefined) setGuestAiRepliesLimit(data.guest_ai_replies_limit ?? 1);
+    if (data.rewarded_ad_bonus_messages !== undefined) setRewardedAdBonusMsgs(data.rewarded_ad_bonus_messages ?? 5);
+    if (data.rewarded_ads_enabled !== undefined) setRewardedAdsEnabled(data.rewarded_ads_enabled ?? true);
+    if (data.vip_limits_enabled !== undefined) setVipLimitsEnabled(data.vip_limits_enabled ?? false);
+    if (data.vip_daily_ai_limit !== undefined) setVipDailyLimit(data.vip_daily_ai_limit ?? 1000);
+    if (data.maintenance_mode !== undefined) setMaintenanceMode(data.maintenance_mode);
+
+    if (data.ai_generation_enabled !== undefined) setAiGenerationEnabled(data.ai_generation_enabled ?? true);
+    if (data.global_daily_ai_limit !== undefined) setGlobalDailyLimit(data.global_daily_ai_limit ?? 10000);
+
+    if (data.min_supported_version !== undefined) setMinSupportedVersion(data.min_supported_version || "1.0.0");
+    if (data.latest_version !== undefined) setLatestVersion(data.latest_version || "1.0.0");
+    if (data.force_update_message !== undefined) setForceUpdateMessage(data.force_update_message || "A critical update is required to continue using the application.");
+    if (data.play_store_url !== undefined) setPlayStoreUrl(data.play_store_url || "https://play.google.com/store/apps/details?id=com.lashara.ai");
+
+    if (data.free_user_provider !== undefined) setFreeProvider(data.free_user_provider || "gemini");
+    if (data.free_user_model !== undefined) setFreeModel(data.free_user_model || "gemini-2.5-flash");
+    if (data.vip_user_provider !== undefined) setVipProvider(data.vip_user_provider || "gemini");
+    if (data.vip_user_model !== undefined) setVipModel(data.vip_user_model || "gemini-2.5-flash");
+  };
+
   const fetchConfig = async () => {
     setLoading(true);
     try {
@@ -74,32 +102,7 @@ export default function ConfigPage() {
       ]);
 
       if (configRes.status === "fulfilled") {
-        const data: AppConfig = configRes.value.data;
-        setConfig(data);
-        setAdmobEnabled(data.admob_enabled);
-        setBannerId(data.ad_banner_unit_id || "");
-        setInterstitialId(data.ad_interstitial_unit_id || "");
-        setRewardedId(data.ad_rewarded_unit_id || "");
-        setMaxFreeMsgs(data.max_daily_free_messages);
-        setGuestAiRepliesLimit(data.guest_ai_replies_limit ?? 1);
-        setRewardedAdBonusMsgs(data.rewarded_ad_bonus_messages ?? 5);
-        setRewardedAdsEnabled(data.rewarded_ads_enabled ?? true);
-        setVipLimitsEnabled(data.vip_limits_enabled ?? false);
-        setVipDailyLimit(data.vip_daily_ai_limit ?? 1000);
-        setMaintenanceMode(data.maintenance_mode);
-
-        setAiGenerationEnabled(data.ai_generation_enabled ?? true);
-        setGlobalDailyLimit(data.global_daily_ai_limit ?? 10000);
-
-        setMinSupportedVersion(data.min_supported_version || "1.0.0");
-        setLatestVersion(data.latest_version || "1.0.0");
-        setForceUpdateMessage(data.force_update_message || "A critical update is required to continue using the application.");
-        setPlayStoreUrl(data.play_store_url || "https://play.google.com/store/apps/details?id=com.lashara.ai");
-
-        setFreeProvider(data.free_user_provider || "gemini");
-        setFreeModel(data.free_user_model || "gemini-2.5-flash");
-        setVipProvider(data.vip_user_provider || "gemini");
-        setVipModel(data.vip_user_model || "gemini-2.5-flash");
+        applyConfigToState(configRes.value.data);
       }
 
       if (envRes.status === "fulfilled") {
@@ -120,11 +123,7 @@ export default function ConfigPage() {
     setSavingSection(sectionName);
     try {
       const res = await api.put("/admin/config", payload);
-      const data: AppConfig = res.data;
-      setConfig(data);
-      if (data.guest_ai_replies_limit !== undefined) {
-        setGuestAiRepliesLimit(data.guest_ai_replies_limit);
-      }
+      applyConfigToState(res.data);
       setToast({ msg: `System Vault: ${sectionName} parameters committed successfully.`, type: "success" });
     } catch (err: any) {
       setToast({ msg: err.response?.data?.detail || `Failed to update ${sectionName}.`, type: "error" });
@@ -667,6 +666,17 @@ export default function ConfigPage() {
                 type="text"
                 value={bannerId}
                 onChange={(e) => setBannerId(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-emerald-500 outline-none"
+                placeholder="ca-app-pub-..."
+              />
+            </div>
+
+            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Interstitial Ad Unit ID</label>
+              <input
+                type="text"
+                value={interstitialId}
+                onChange={(e) => setInterstitialId(e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-emerald-500 outline-none"
                 placeholder="ca-app-pub-..."
               />
