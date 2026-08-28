@@ -26,7 +26,7 @@ def _get_firebase_credential_object() -> Optional[Any]:
         return None
 
     # Option 1: Direct JSON content in environment variable (Ideal for Railway / Cloud deployment)
-    json_env = os.getenv("FIREBASE_CREDENTIALS_JSON")
+    json_env = os.getenv("FIREBASE_CREDENTIALS_JSON") or getattr(settings, "FIREBASE_CREDENTIALS_JSON", None)
     if json_env and json_env.strip():
         try:
             parsed = json.loads(json_env.strip())
@@ -34,27 +34,71 @@ def _get_firebase_credential_object() -> Optional[Any]:
         except Exception as e:
             logger.error(f"Failed to parse FIREBASE_CREDENTIALS_JSON: {e}")
 
-    # Option 2: Local JSON file path
-    creds_path = os.getenv("FIREBASE_CREDENTIALS_PATH", "firebase_credentials.json")
-    if os.path.isabs(creds_path) and os.path.exists(creds_path):
-        return credentials.Certificate(creds_path)
+    # Option 1b: Base64 encoded JSON string in environment variable
+    b64_env = os.getenv("FIREBASE_CREDENTIALS_BASE64") or getattr(settings, "FIREBASE_CREDENTIALS_BASE64", None)
+    if b64_env and b64_env.strip():
+        try:
+            import base64
+            decoded = base64.b64decode(b64_env.strip()).decode("utf-8")
+            parsed = json.loads(decoded)
+            return credentials.Certificate(parsed)
+        except Exception as e:
+            logger.error(f"Failed to parse FIREBASE_CREDENTIALS_BASE64: {e}")
 
+    # Option 2: Local JSON file path from env or settings
+    creds_path = os.getenv("FIREBASE_CREDENTIALS_PATH") or getattr(settings, "FIREBASE_CREDENTIALS_PATH", "firebase_credentials.json")
+    if creds_path:
+        creds_path = creds_path.strip().strip('"').strip("'")
+        if os.path.isabs(creds_path) and os.path.exists(creds_path):
+            return credentials.Certificate(creds_path)
+
+        cwd_path = os.path.join(os.getcwd(), creds_path)
+        if os.path.exists(cwd_path):
+            return credentials.Certificate(cwd_path)
+
+        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        full_path = os.path.join(base_dir, creds_path)
+        if os.path.exists(full_path):
+            return credentials.Certificate(full_path)
+
+    # Option 3: Search common filenames in cwd and base_dir
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    full_path = os.path.join(base_dir, creds_path)
-    if os.path.exists(full_path):
-        return credentials.Certificate(full_path)
+    for alt_name in ["firebase_credentials.json", "firebase-credential.json", "firebase-credentials.json"]:
+        for parent in [os.getcwd(), base_dir]:
+            alt_path = os.path.join(parent, alt_name)
+            if os.path.exists(alt_path):
+                return credentials.Certificate(alt_path)
 
     return None
 
 
 def is_firebase_configured() -> bool:
-    if os.getenv("FIREBASE_CREDENTIALS_JSON"):
+    json_env = os.getenv("FIREBASE_CREDENTIALS_JSON") or getattr(settings, "FIREBASE_CREDENTIALS_JSON", None)
+    if json_env and json_env.strip():
         return True
-    creds_path = os.getenv("FIREBASE_CREDENTIALS_PATH", "firebase_credentials.json")
-    if os.path.isabs(creds_path) and os.path.exists(creds_path):
+
+    b64_env = os.getenv("FIREBASE_CREDENTIALS_BASE64") or getattr(settings, "FIREBASE_CREDENTIALS_BASE64", None)
+    if b64_env and b64_env.strip():
         return True
+
+    creds_path = os.getenv("FIREBASE_CREDENTIALS_PATH") or getattr(settings, "FIREBASE_CREDENTIALS_PATH", "firebase_credentials.json")
+    if creds_path:
+        creds_path = creds_path.strip().strip('"').strip("'")
+        if os.path.isabs(creds_path) and os.path.exists(creds_path):
+            return True
+        if os.path.exists(os.path.join(os.getcwd(), creds_path)):
+            return True
+        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if os.path.exists(os.path.join(base_dir, creds_path)):
+            return True
+
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return os.path.exists(os.path.join(base_dir, creds_path))
+    for alt_name in ["firebase_credentials.json", "firebase-credential.json", "firebase-credentials.json"]:
+        for parent in [os.getcwd(), base_dir]:
+            if os.path.exists(os.path.join(parent, alt_name)):
+                return True
+
+    return False
 
 
 def _init_firebase_admin() -> Optional[Any]:

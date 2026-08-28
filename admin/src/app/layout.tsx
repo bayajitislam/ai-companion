@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import AuthGuard from "@/components/AuthGuard";
-import CyberBackground from "@/components/ui/CyberBackground";
 
 export const metadata: Metadata = {
-  title: "Lashara — Anime AI Characters | Admin Vault",
-  description: "Meet someone worth talking to. Executive control center for Lashara Anime AI Characters platform.",
+  title: "Lashara Admin — Executive Operations & Analytics Console",
+  description: "Executive control and intelligence center for Lashara Anime AI platform.",
 };
 
 export default function RootLayout({

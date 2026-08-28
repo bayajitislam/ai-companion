@@ -118,7 +118,8 @@ class Settings(BaseSettings):
     CLOUDINARY_API_SECRET: str = ""
 
     # Firebase Admin Service Account Credentials
-    FIREBASE_CREDENTIALS_PATH: str = "firebase-credential.json"
+    FIREBASE_CREDENTIALS_PATH: str = "firebase_credentials.json"
+    FIREBASE_CREDENTIALS_JSON: Optional[str] = None
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", case_sensitive=True, extra="ignore"

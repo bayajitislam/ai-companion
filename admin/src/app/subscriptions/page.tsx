@@ -13,7 +13,6 @@ import {
   Search,
   Filter,
   CheckCircle,
-  XCircle,
   Clock,
   Eye,
   X,
@@ -21,6 +20,8 @@ import {
   ChevronRight,
   TrendingUp,
   AlertTriangle,
+  User,
+  ShieldCheck,
 } from "lucide-react";
 
 export default function SubscriptionsPage() {
@@ -31,7 +32,7 @@ export default function SubscriptionsPage() {
   const [limit] = useState<number>(20);
 
   // Filters
-  const [search, setSearch] = useState<string>("");
+  const [search, setSearch] = useState<string>("" );
   const [status, setStatus] = useState<string>("");
   const [productId, setProductId] = useState<string>("");
   const [store, setStore] = useState<string>("");
@@ -53,14 +54,26 @@ export default function SubscriptionsPage() {
       if (store) params.store = store;
       if (environment !== "ALL") params.environment = environment;
 
-      const [listRes, summaryRes] = await Promise.all([
+      const [listResult, summaryResult] = await Promise.allSettled([
         subscriptionApi.list(params),
         subscriptionApi.getSummary(environment),
       ]);
 
-      setSubscriptions(listRes.data.items || []);
-      setTotalCount(listRes.data.total || 0);
-      setSummary(summaryRes.data);
+      if (listResult.status === "fulfilled") {
+        setSubscriptions(listResult.value.data.items || []);
+        setTotalCount(listResult.value.data.total || 0);
+      } else {
+        console.error("Subscriptions list error:", listResult.reason);
+        const errMsg =
+          listResult.reason?.response?.data?.detail ||
+          listResult.reason?.message ||
+          "Failed to load VIP subscriptions.";
+        setError(typeof errMsg === "string" ? errMsg : JSON.stringify(errMsg));
+      }
+
+      if (summaryResult.status === "fulfilled") {
+        setSummary(summaryResult.value.data);
+      }
     } catch (err: any) {
       console.error("Failed to load subscriptions:", err);
       setError(
@@ -108,13 +121,20 @@ export default function SubscriptionsPage() {
           disabled={loading}
           className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] text-xs font-medium text-[var(--foreground)] hover:border-[var(--border-hover)] transition-all shadow-xs disabled:opacity-50 self-start md:self-auto"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-indigo-500" : ""}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-amber-500" : ""}`} />
           <span>Refresh</span>
         </button>
       </div>
 
+      {/* ─── Top Shimmer Loading Progress Bar ─────────────────────────── */}
+      {loading && (
+        <div className="w-full h-1 bg-amber-500/10 rounded-full overflow-hidden relative -mt-4">
+          <div className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 shimmer w-full" />
+        </div>
+      )}
+
       {/* ─── Summary Cards ────────────────────────────────────────────── */}
-      {summary && (
+      {summary ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
             <div className="flex items-center justify-between mb-2">
@@ -169,7 +189,13 @@ export default function SubscriptionsPage() {
             </span>
           </div>
         </div>
-      )}
+      ) : loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] h-24 animate-pulse" />
+          ))}
+        </div>
+      ) : null}
 
       {/* ─── Search & Filters Bar ──────────────────────────────────────── */}
       <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs space-y-3">
@@ -178,7 +204,7 @@ export default function SubscriptionsPage() {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-soft)]" />
             <input
               type="text"
-              placeholder="Search by User ID, Email, or Product ID..."
+              placeholder="Search by User ID, Email, or Name..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-4 py-2 rounded-lg bg-[var(--surface-input)] border border-[var(--border)] text-xs text-[var(--foreground)] placeholder-[var(--muted-soft)] focus:outline-none focus:border-indigo-500 transition-all"
@@ -246,14 +272,14 @@ export default function SubscriptionsPage() {
       {error && (
         <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
           <button onClick={fetchSubscriptions} className="underline font-semibold">Retry</button>
         </div>
       )}
 
-      <div className="rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs overflow-hidden">
+      <div className={`rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs overflow-hidden transition-opacity duration-300 ${loading ? "opacity-75" : "opacity-100"}`}>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
@@ -262,7 +288,6 @@ export default function SubscriptionsPage() {
                 <th className="py-3 px-4">Plan / Product</th>
                 <th className="py-3 px-4">Store</th>
                 <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Auto-Renew</th>
                 <th className="py-3 px-4">Purchased</th>
                 <th className="py-3 px-4">Expires</th>
                 <th className="py-3 px-4 text-center">Action</th>
@@ -271,14 +296,14 @@ export default function SubscriptionsPage() {
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {loading && subscriptions.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-[var(--muted)]">
-                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-500" />
+                  <td colSpan={7} className="py-12 text-center text-[var(--muted)]">
+                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-amber-500" />
                     Loading subscriptions...
                   </td>
                 </tr>
               ) : subscriptions.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-[var(--muted)]">
+                  <td colSpan={7} className="py-12 text-center text-[var(--muted)]">
                     No subscriptions found.
                   </td>
                 </tr>
@@ -292,29 +317,34 @@ export default function SubscriptionsPage() {
                     : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20";
 
                   return (
-                    <tr key={sub.id} className="hover:bg-[var(--table-row-hover)] transition-colors">
+                    <tr key={sub.user_id} className="hover:bg-[var(--table-row-hover)] transition-colors">
                       <td className="py-3 px-4">
-                        <span className="font-mono text-[var(--foreground)] font-medium truncate max-w-[140px] block" title={sub.user_id || undefined}>
-                          {sub.user_email || (sub.user_id ? `${sub.user_id.slice(0, 8)}...` : "Unknown")}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-full bg-amber-500/10 text-amber-500 flex items-center justify-center font-bold text-[10px] shrink-0 border border-amber-500/20">
+                            {sub.user_email ? sub.user_email[0].toUpperCase() : "U"}
+                          </div>
+                          <div>
+                            <span className="font-mono text-[var(--foreground)] font-medium truncate max-w-[160px] block" title={sub.user_id}>
+                              {sub.user_email || (sub.user_id ? `${sub.user_id.slice(0, 8)}...` : "Unknown")}
+                            </span>
+                            {sub.user_full_name && (
+                              <span className="text-[10px] text-[var(--muted-soft)] block">{sub.user_full_name}</span>
+                            )}
+                          </div>
+                        </div>
                       </td>
                       <td className="py-3 px-4 font-mono font-medium text-[var(--foreground)]">
                         <span className="flex items-center gap-1.5">
-                          <Crown className="w-3 h-3 text-amber-500 flex-shrink-0" />
-                          {sub.product_id}
+                          <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <span>{sub.plan_name || sub.product_id || "VIP"}</span>
                         </span>
                       </td>
                       <td className="py-3 px-4 text-[var(--muted)]">
-                        {sub.store}
+                        {sub.store || "Direct / Server"}
                       </td>
                       <td className="py-3 px-4">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusBg}`}>
                           {sub.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-mono ${sub.auto_renew ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-zinc-500/10 text-zinc-500"}`}>
-                          {sub.auto_renew ? "YES" : "NO"}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-[var(--muted-soft)] font-mono">
@@ -326,7 +356,7 @@ export default function SubscriptionsPage() {
                       <td className="py-3 px-4 text-center">
                         <button
                           onClick={() => setSelectedSub(sub)}
-                          className="p-1 rounded-md text-[var(--muted)] hover:text-indigo-500 hover:bg-indigo-500/10 transition-all"
+                          className="p-1 rounded-md text-[var(--muted)] hover:text-amber-500 hover:bg-amber-500/10 transition-all"
                           title="View Subscription"
                         >
                           <Eye className="w-4 h-4" />
@@ -389,8 +419,8 @@ export default function SubscriptionsPage() {
 
             <div className="space-y-2.5 text-xs">
               <div className="flex justify-between py-1 border-b border-[var(--border-subtle)]">
-                <span className="text-[var(--muted)]">Subscription ID:</span>
-                <span className="font-mono font-medium text-[var(--foreground)]">{selectedSub.id}</span>
+                <span className="text-[var(--muted)]">User Email:</span>
+                <span className="font-medium text-[var(--foreground)]">{selectedSub.user_email || "N/A"}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-[var(--border-subtle)]">
                 <span className="text-[var(--muted)]">User ID:</span>
@@ -398,27 +428,35 @@ export default function SubscriptionsPage() {
               </div>
               <div className="flex justify-between py-1 border-b border-[var(--border-subtle)]">
                 <span className="text-[var(--muted)]">Product / Plan:</span>
-                <span className="font-medium text-[var(--foreground)]">{selectedSub.product_id} ({selectedSub.plan_type})</span>
+                <span className="font-medium text-[var(--foreground)]">{selectedSub.plan_name || selectedSub.product_id || "VIP"}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-[var(--border-subtle)]">
                 <span className="text-[var(--muted)]">Store / Environment:</span>
-                <span className="font-medium text-[var(--foreground)]">{selectedSub.store} ({selectedSub.environment})</span>
+                <span className="font-medium text-[var(--foreground)]">{selectedSub.store || "Direct"} ({selectedSub.environment || "PRODUCTION"})</span>
               </div>
               <div className="flex justify-between py-1 border-b border-[var(--border-subtle)]">
                 <span className="text-[var(--muted)]">Entitlement Status:</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400">{selectedSub.status}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-[var(--border-subtle)]">
-                <span className="text-[var(--muted)]">Auto-Renew:</span>
-                <span className="font-mono font-medium text-[var(--foreground)]">{selectedSub.auto_renew ? "Active" : "Off / Cancelled"}</span>
+                <span className="text-[var(--muted)]">Latest Transaction ID:</span>
+                <span className="font-mono text-[var(--foreground)]">{selectedSub.latest_transaction_id || "—"}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-[var(--border-subtle)]">
+                <span className="text-[var(--muted)]">Original Transaction ID:</span>
+                <span className="font-mono text-[var(--foreground)]">{selectedSub.original_transaction_id || "—"}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-[var(--border-subtle)]">
                 <span className="text-[var(--muted)]">Purchased At:</span>
-                <span className="font-mono text-[var(--foreground)]">{selectedSub.purchased_at || "—"}</span>
+                <span className="font-mono text-[var(--foreground)]">
+                  {selectedSub.purchased_at ? new Date(selectedSub.purchased_at).toLocaleString() : "—"}
+                </span>
               </div>
               <div className="flex justify-between py-1">
                 <span className="text-[var(--muted)]">Expires At:</span>
-                <span className="font-mono text-[var(--foreground)]">{selectedSub.expires_at || "Lifetime / Non-expiring"}</span>
+                <span className="font-mono text-[var(--foreground)]">
+                  {selectedSub.expires_at ? new Date(selectedSub.expires_at).toLocaleString() : "Lifetime / Permanent"}
+                </span>
               </div>
             </div>
 

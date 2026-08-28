@@ -7,11 +7,9 @@ import {
   DollarSign,
   CreditCard,
   RotateCcw,
-  TrendingUp,
   RefreshCw,
   Download,
   AlertTriangle,
-  Calendar,
   Crown,
 } from "lucide-react";
 
@@ -99,19 +97,25 @@ export default function RevenueAnalyticsPage() {
         {/* Range Selector & Actions */}
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center p-1 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] gap-1">
-            {RANGES.map((r) => (
-              <button
-                key={r.value}
-                onClick={() => setRange(r.value)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                  range === r.value
-                    ? "bg-[var(--surface-elevated)] text-[var(--foreground)] font-semibold shadow-xs border border-[var(--border)]"
-                    : "text-[var(--muted)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
+            {RANGES.map((r) => {
+              const isSelected = range === r.value;
+              return (
+                <button
+                  key={r.value}
+                  onClick={() => setRange(r.value)}
+                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    isSelected
+                      ? "bg-[var(--surface-elevated)] text-[var(--foreground)] font-semibold shadow-xs border border-[var(--border)]"
+                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  {isSelected && loading && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                  )}
+                  {r.label}
+                </button>
+              );
+            })}
           </div>
 
           <button
@@ -130,105 +134,129 @@ export default function RevenueAnalyticsPage() {
             className="p-2 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--foreground)] hover:border-[var(--border-hover)] transition-all shadow-xs disabled:opacity-50"
             title="Refresh"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-indigo-500" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-emerald-500" : ""}`} />
           </button>
         </div>
       </div>
 
-      {/* ─── Metric Cards ─────────────────────────────────────────────── */}
-      {summary && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">Net Revenue (All-Time)</span>
-              <DollarSign className="w-4 h-4 text-emerald-500" />
-            </div>
-            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-              ${summary.net_revenue_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              After deducting refunds
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">Gross Revenue</span>
-              <CreditCard className="w-4 h-4 text-blue-500" />
-            </div>
-            <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
-              ${summary.gross_revenue_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              {summary.total_transactions} total transactions
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">Refunds Granted</span>
-              <RotateCcw className="w-4 h-4 text-rose-500" />
-            </div>
-            <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 font-mono">
-              ${summary.refunds_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              {summary.refund_count} refunds processed
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">VIP Plan Ratio</span>
-              <Crown className="w-4 h-4 text-amber-500" />
-            </div>
-            <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
-              {summary.monthly_subscriptions_count} / {summary.yearly_subscriptions_count}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              Monthly vs Yearly active plans
-            </span>
-          </div>
+      {/* ─── Top Shimmer Loading Progress Bar ─────────────────────────── */}
+      {loading && (
+        <div className="w-full h-1 bg-emerald-500/10 rounded-full overflow-hidden relative -mt-4">
+          <div className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 shimmer w-full" />
         </div>
       )}
 
-      {/* ─── Error Alert ──────────────────────────────────────────────── */}
-      {error && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button onClick={fetchRevenueData} className="underline font-semibold">Retry</button>
-        </div>
-      )}
-
-      {/* ─── Charts ───────────────────────────────────────────────────── */}
-      {payTrends && payTrends.length > 0 && (
+      {/* ─── First-Time Loading Skeleton ─────────────────────────────── */}
+      {loading && !summary && payTrends.length === 0 ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <TimeSeriesChart
-              title="Revenue Velocity & Financial Streams"
-              description="Net revenue stream compared against gross inflow and refunds"
-              data={payTrends}
-              valueFormatter={(v) => `$${v.toFixed(2)}`}
-              series={[
-                { key: "net_revenue_usd", name: "Net Revenue", color: "#10b981" },
-                { key: "gross_revenue_usd", name: "Gross Revenue", color: "#3b82f6", fillGradient: false },
-                { key: "refunds_usd", name: "Refunds", color: "#ef4444", fillGradient: false },
-              ]}
-            />
-
-            <TimeSeriesChart
-              title="Transaction Volume & VIP Conversions"
-              description="Purchases and lifecycle transactions over time"
-              data={payTrends}
-              series={[
-                { key: "transaction_count", name: "Transactions", color: "#6366f1" },
-                { key: "new_subscriptions_count", name: "New VIP Subscriptions", color: "#f59e0b", fillGradient: false },
-              ]}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] h-24 animate-pulse" />
+            ))}
           </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="h-72 rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
+            <div className="h-72 rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
+          </div>
+        </div>
+      ) : (
+        <div className={`space-y-6 transition-opacity duration-300 ${loading ? "opacity-75" : "opacity-100"}`}>
+          {/* ─── Metric Cards ─────────────────────────────────────────── */}
+          {summary && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">Net Revenue</span>
+                  <DollarSign className="w-4 h-4 text-emerald-500" />
+                </div>
+                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
+                  ${summary.net_revenue_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  After deducting refunds
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">Gross Revenue</span>
+                  <CreditCard className="w-4 h-4 text-blue-500" />
+                </div>
+                <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
+                  ${summary.gross_revenue_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  {summary.total_transactions} total transactions
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">Refunds Granted</span>
+                  <RotateCcw className="w-4 h-4 text-rose-500" />
+                </div>
+                <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 font-mono">
+                  ${summary.refunds_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  {summary.refund_count} refunds processed
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">VIP Plan Ratio</span>
+                  <Crown className="w-4 h-4 text-amber-500" />
+                </div>
+                <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
+                  {summary.monthly_subscriptions_count} / {summary.yearly_subscriptions_count}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  Monthly vs Yearly active plans
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ─── Error Alert ──────────────────────────────────────────── */}
+          {error && (
+            <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+              <button onClick={fetchRevenueData} className="underline font-semibold">Retry</button>
+            </div>
+          )}
+
+          {/* ─── Charts ───────────────────────────────────────────────── */}
+          {payTrends && payTrends.length > 0 && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <TimeSeriesChart
+                  title="Revenue Velocity & Financial Streams"
+                  description="Net revenue stream compared against gross inflow and refunds"
+                  data={payTrends}
+                  valueFormatter={(v) => `$${v.toFixed(2)}`}
+                  series={[
+                    { key: "net_revenue_usd", name: "Net Revenue", color: "#10b981" },
+                    { key: "gross_revenue_usd", name: "Gross Revenue", color: "#3b82f6", fillGradient: false },
+                    { key: "refunds_usd", name: "Refunds", color: "#ef4444", fillGradient: false },
+                  ]}
+                />
+
+                <TimeSeriesChart
+                  title="Transaction Volume & VIP Conversions"
+                  description="Purchases and lifecycle transactions over time"
+                  data={payTrends}
+                  series={[
+                    { key: "transaction_count", name: "Transactions", color: "#6366f1" },
+                    { key: "new_subscriptions_count", name: "New VIP Subscriptions", color: "#f59e0b", fillGradient: false },
+                  ]}
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

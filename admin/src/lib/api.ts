@@ -53,10 +53,34 @@ api.interceptors.response.use(
       console.warn(
         `[API_NETWORK_NOTICE]: FastAPI backend server is unreachable at ${getApiBaseUrl()}. Check backend service status.`
       );
+    } else if (error.response?.status === 401) {
+      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+        localStorage.removeItem("admin_token");
+        window.location.href = "/login?expired=1";
+      }
     }
     return Promise.reject(error);
   }
 );
+
+/** Human-readable error message parser for all admin API endpoints */
+export function formatApiError(err: any, fallback = "An unexpected error occurred."): string {
+  if (!err) return fallback;
+  if (typeof err === "string") return err;
+  if (err.response?.data?.detail) {
+    const detail = err.response.data.detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) {
+      return detail.map((d: any) => d.msg || JSON.stringify(d)).join(", ");
+    }
+    return JSON.stringify(detail);
+  }
+  if (err.message === "Network Error") {
+    return "Unable to connect to the backend server. Please check your network or server status.";
+  }
+  if (err.message) return err.message;
+  return fallback;
+}
 
 
 export interface AppConfig {
@@ -569,18 +593,21 @@ export interface AdminPaymentSummaryResponse {
 }
 
 export interface AdminSubscriptionItem {
-  id: string;
   user_id: string;
   user_email?: string | null;
-  product_id: string;
-  plan_type: string;
-  store: string;
-  environment: string;
+  user_full_name?: string | null;
+  is_premium: boolean;
   status: "ACTIVE" | "CANCELLED" | "EXPIRED" | string;
+  product_id?: string | null;
+  plan_name?: string | null;
+  store?: string | null;
+  environment?: string | null;
+  original_transaction_id?: string | null;
+  latest_transaction_id?: string | null;
   purchased_at?: string | null;
   expires_at?: string | null;
-  auto_renew: boolean;
-  latest_transaction_id?: string | null;
+  user_created_at?: string | null;
+  last_active_date?: string | null;
 }
 
 export interface AdminSubscriptionListResponse {

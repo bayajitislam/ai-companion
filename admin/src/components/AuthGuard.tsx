@@ -33,14 +33,17 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
       try {
         const res = await api.get("/auth/me");
         if (res.data.is_superuser) {
+          localStorage.setItem("admin_user", JSON.stringify(res.data));
           setAuthorized(true);
         } else {
           localStorage.removeItem("admin_token");
+          localStorage.removeItem("admin_user");
           setAuthorized(false);
           router.push("/login");
         }
       } catch {
         localStorage.removeItem("admin_token");
+        localStorage.removeItem("admin_user");
         setAuthorized(false);
         router.push("/login");
       } finally {

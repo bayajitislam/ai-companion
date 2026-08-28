@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { analyticsApi, AnalyticsTrendsResponse, AnalyticsData } from "@/lib/api";
+import { analyticsApi, AnalyticsTrendsResponse } from "@/lib/api";
 import TimeSeriesChart from "@/components/dashboard/TimeSeriesChart";
 import {
   Users,
@@ -12,7 +12,6 @@ import {
   Download,
   AlertTriangle,
   Activity,
-  Calendar,
 } from "lucide-react";
 
 const RANGES = [
@@ -99,19 +98,25 @@ export default function UsersAnalyticsPage() {
         {/* Range Selector & Actions */}
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center p-1 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] gap-1">
-            {RANGES.map((r) => (
-              <button
-                key={r.value}
-                onClick={() => setRange(r.value)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                  range === r.value
-                    ? "bg-[var(--surface-elevated)] text-[var(--foreground)] font-semibold shadow-xs border border-[var(--border)]"
-                    : "text-[var(--muted)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
+            {RANGES.map((r) => {
+              const isSelected = range === r.value;
+              return (
+                <button
+                  key={r.value}
+                  onClick={() => setRange(r.value)}
+                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    isSelected
+                      ? "bg-[var(--surface-elevated)] text-[var(--foreground)] font-semibold shadow-xs border border-[var(--border)]"
+                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  {isSelected && loading && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping" />
+                  )}
+                  {r.label}
+                </button>
+              );
+            })}
           </div>
 
           <button
@@ -135,123 +140,147 @@ export default function UsersAnalyticsPage() {
         </div>
       </div>
 
-      {/* ─── Metric Cards ─────────────────────────────────────────────── */}
-      {sysData && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">Total Registered</span>
-              <Users className="w-4 h-4 text-blue-500" />
-            </div>
-            <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
-              {sysData.total_users?.toLocaleString()}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              Cumulative database accounts
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">DAU (24h Active)</span>
-              <Activity className="w-4 h-4 text-emerald-500" />
-            </div>
-            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-              {sysData.dau?.toLocaleString() || 0}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              Daily active chatters
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">WAU (7d Active)</span>
-              <UserCheck className="w-4 h-4 text-indigo-500" />
-            </div>
-            <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
-              {sysData.wau?.toLocaleString() || 0}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              Weekly active users
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">MAU (30d Active)</span>
-              <TrendingUp className="w-4 h-4 text-purple-500" />
-            </div>
-            <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
-              {sysData.mau?.toLocaleString() || 0}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              Monthly active users
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--muted)]">VIP Subscribers</span>
-              <Crown className="w-4 h-4 text-amber-500" />
-            </div>
-            <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 font-mono">
-              {sysData.active_premium_users_count?.toLocaleString() || 0}
-            </div>
-            <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-              Active VIP subscribers
-            </span>
-          </div>
+      {/* ─── Top Shimmer Loading Progress Bar ─────────────────────────── */}
+      {loading && (
+        <div className="w-full h-1 bg-indigo-500/10 rounded-full overflow-hidden relative -mt-4">
+          <div className="h-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-indigo-500 shimmer w-full" />
         </div>
       )}
 
-      {/* ─── Error Alert ──────────────────────────────────────────────── */}
-      {error && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button onClick={fetchUserData} className="underline font-semibold">Retry</button>
-        </div>
-      )}
-
-      {/* ─── Charts ───────────────────────────────────────────────────── */}
-      {trends && trends.points && (
+      {/* ─── First-Time Loading Skeleton ─────────────────────────────── */}
+      {loading && !sysData && !trends ? (
         <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] h-24 animate-pulse" />
+            ))}
+          </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <TimeSeriesChart
-              title="User Growth & Cumulative Registrations"
-              description="Trajectory of total registered user accounts over time"
-              data={trends.points}
-              series={[
-                { key: "total_users", name: "Total Users", color: "#6366f1" },
-                { key: "free_users", name: "Free Tier Users", color: "#06b6d4", fillGradient: false },
-              ]}
-            />
-
-            <TimeSeriesChart
-              title="VIP vs Free Distribution"
-              description="Paid VIP subscribers vs free tier users in this range"
-              data={trends.points}
-              series={[
-                { key: "premium_users", name: "VIP Subscribers", color: "#f59e0b" },
-                { key: "conversions", name: "Signups / Conversions", color: "#10b981", fillGradient: false },
-              ]}
-            />
+            <div className="h-72 rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
+            <div className="h-72 rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
           </div>
+        </div>
+      ) : (
+        <div className={`space-y-6 transition-opacity duration-300 ${loading ? "opacity-75" : "opacity-100"}`}>
+          {/* ─── Metric Cards ─────────────────────────────────────────── */}
+          {sysData && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">Total Registered</span>
+                  <Users className="w-4 h-4 text-blue-500" />
+                </div>
+                <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
+                  {sysData.total_users?.toLocaleString()}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  Cumulative accounts
+                </span>
+              </div>
 
-          <div className="grid grid-cols-1 gap-6">
-            <TimeSeriesChart
-              title="Guest Trial Sessions & Trial Pipeline"
-              description="Anonymous guest trial user volume and conversion points"
-              data={trends.points}
-              series={[
-                { key: "guest_sessions", name: "Guest Sessions", color: "#8b5cf6" },
-                { key: "conversions", name: "Account Conversions", color: "#10b981", fillGradient: false },
-              ]}
-            />
-          </div>
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">DAU (24h Active)</span>
+                  <Activity className="w-4 h-4 text-emerald-500" />
+                </div>
+                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
+                  {sysData.dau?.toLocaleString() || 0}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  Daily active chatters
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">WAU (7d Active)</span>
+                  <UserCheck className="w-4 h-4 text-indigo-500" />
+                </div>
+                <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
+                  {sysData.wau?.toLocaleString() || 0}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  Weekly active users
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">MAU (30d Active)</span>
+                  <TrendingUp className="w-4 h-4 text-purple-500" />
+                </div>
+                <div className="text-2xl font-bold text-[var(--foreground)] font-mono">
+                  {sysData.mau?.toLocaleString() || 0}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  Monthly active users
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">VIP Subscribers</span>
+                  <Crown className="w-4 h-4 text-amber-500" />
+                </div>
+                <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 font-mono">
+                  {sysData.active_premium_users_count?.toLocaleString() || 0}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  Active VIP entitlements
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ─── Error Alert ──────────────────────────────────────────── */}
+          {error && (
+            <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+              <button onClick={fetchUserData} className="underline font-semibold">Retry</button>
+            </div>
+          )}
+
+          {/* ─── Charts ───────────────────────────────────────────────── */}
+          {trends && trends.points && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <TimeSeriesChart
+                  title="User Growth & Cumulative Registrations"
+                  description="Trajectory of total registered user accounts over time"
+                  data={trends.points}
+                  series={[
+                    { key: "total_users", name: "Total Users", color: "#6366f1" },
+                    { key: "free_users", name: "Free Tier Users", color: "#06b6d4", fillGradient: false },
+                  ]}
+                />
+
+                <TimeSeriesChart
+                  title="VIP vs Free Distribution"
+                  description="Paid VIP subscribers vs free tier users in this range"
+                  data={trends.points}
+                  series={[
+                    { key: "premium_users", name: "VIP Subscribers", color: "#f59e0b" },
+                    { key: "conversions", name: "Signups / Conversions", color: "#10b981", fillGradient: false },
+                  ]}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-6">
+                <TimeSeriesChart
+                  title="Guest Trial Sessions & Pipeline"
+                  description="Anonymous guest trial user volume and conversion points"
+                  data={trends.points}
+                  series={[
+                    { key: "guest_sessions", name: "Guest Sessions", color: "#8b5cf6" },
+                    { key: "conversions", name: "Account Conversions", color: "#10b981", fillGradient: false },
+                  ]}
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

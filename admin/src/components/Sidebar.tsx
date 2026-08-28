@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BRAND_CONFIG } from "@/lib/brand";
@@ -21,8 +22,16 @@ import {
   Cpu,
   Filter,
   BarChart3,
-  Activity,
+  Shield,
+  User as UserIcon,
 } from "lucide-react";
+
+interface AdminProfile {
+  id?: string;
+  email?: string;
+  full_name?: string | null;
+  is_superuser?: boolean;
+}
 
 const navSections = [
   {
@@ -57,17 +66,16 @@ const navSections = [
     ],
   },
   {
-    title: "ENGAGEMENT",
+    title: "OPERATIONS",
     items: [
       { name: "Notifications", href: "/notifications", icon: Bell },
+      { name: "Audit & Error Logs", href: "/logs", icon: ShieldCheck },
     ],
   },
   {
     title: "SYSTEM",
     items: [
       { name: "Configuration", href: "/config", icon: Settings },
-      { name: "System Health", href: "/health", icon: Activity },
-      { name: "Audit Logs", href: "/logs", icon: ShieldCheck },
     ],
   },
 ];
@@ -79,11 +87,28 @@ interface SidebarProps {
 
 export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   const pathname = usePathname();
+  const [adminUser, setAdminUser] = useState<AdminProfile | null>(null);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("admin_user");
+      if (stored) {
+        setAdminUser(JSON.parse(stored));
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }, []);
 
   const handleLogout = () => {
     localStorage.removeItem("admin_token");
+    localStorage.removeItem("admin_user");
     window.location.href = "/login";
   };
+
+  const displayName = adminUser?.full_name || adminUser?.email?.split("@")[0] || "Super Admin";
+  const displayEmail = adminUser?.email || "admin@lashara.com";
+  const avatarInitial = displayName.charAt(0).toUpperCase() || "A";
 
   const sidebarContent = (
     <aside
@@ -157,16 +182,42 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
         ))}
       </nav>
 
-      {/* Footer / Logout */}
-      <div className="p-2.5 border-t border-[var(--sidebar-border)] flex-shrink-0">
-        <button
-          onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--muted)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-all border border-transparent hover:border-rose-500/20"
-          aria-label="Sign out of admin panel"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out</span>
-        </button>
+      {/* ─── Bottom Logged-in User Profile & Logout ─── */}
+      <div className="p-3 border-t border-[var(--sidebar-border)] bg-[var(--surface)] flex-shrink-0 space-y-2">
+        <div className="p-2 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-between gap-2.5 shadow-xs">
+          {/* Avatar with live online green badge */}
+          <div className="relative flex-shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 text-white font-bold text-xs flex items-center justify-center border border-indigo-400/30 shadow-xs">
+              {avatarInitial}
+            </div>
+            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-[var(--surface-elevated)]" />
+          </div>
+
+          {/* User Info Details */}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-bold text-xs text-[var(--foreground)] truncate block">
+                {displayName}
+              </span>
+              <span className="px-1 py-0.2 rounded text-[9px] font-semibold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-mono shrink-0">
+                Superuser
+              </span>
+            </div>
+            <span className="text-[10px] text-[var(--muted-soft)] truncate block font-mono">
+              {displayEmail}
+            </span>
+          </div>
+
+          {/* Logout Action Button */}
+          <button
+            onClick={handleLogout}
+            title="Sign out of Admin Console"
+            className="p-1.5 rounded-lg text-[var(--muted)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-all border border-transparent hover:border-rose-500/20 shrink-0"
+            aria-label="Sign out"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
     </aside>
   );

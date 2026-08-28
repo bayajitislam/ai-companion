@@ -5,6 +5,7 @@ import {
   dashboardApi,
   AdminDashboardResponse,
   CharacterAnalyticsItem,
+  formatApiError,
 } from "@/lib/api";
 import KPICard from "@/components/dashboard/KPICard";
 import TimeSeriesChart from "@/components/dashboard/TimeSeriesChart";
@@ -48,21 +49,28 @@ export default function AdminDashboardPage() {
     setError(null);
 
     try {
-      const [dashRes, charRes] = await Promise.all([
+      const [dashResult, charResult] = await Promise.allSettled([
         dashboardApi.getDashboard(selectedPeriod),
         dashboardApi.getCharacterAnalytics({ limit: 5, sort_by: "popularity" }),
       ]);
 
-      setDashboardData(dashRes.data);
-      setCharacters(charRes.data.characters || []);
+      if (dashResult.status === "fulfilled") {
+        setDashboardData(dashResult.value.data);
+      } else {
+        console.error("Dashboard main data fetch failed:", dashResult.reason);
+        setError(formatApiError(dashResult.reason, "Failed to load dashboard metrics."));
+      }
+
+      if (charResult.status === "fulfilled") {
+        setCharacters(charResult.value.data.characters || []);
+      } else {
+        console.warn("Character analytics widget failed to load:", charResult.reason);
+      }
+
       setLastUpdated(new Date());
     } catch (err: any) {
       console.error("Failed to load dashboard data:", err);
-      setError(
-        err.response?.data?.detail ||
-          err.message ||
-          "Failed to connect to backend analytics services. Ensure FastAPI is running."
-      );
+      setError(formatApiError(err, "Failed to connect to backend analytics services."));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -95,19 +103,26 @@ export default function AdminDashboardPage() {
         <div className="flex items-center gap-3 flex-wrap">
           {/* Period Pills */}
           <div className="flex items-center p-1 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] gap-1">
-            {PERIODS.map((p) => (
-              <button
-                key={p.value}
-                onClick={() => setPeriod(p.value)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                  period === p.value
-                    ? "bg-[var(--surface-elevated)] text-[var(--foreground)] font-semibold shadow-xs border border-[var(--border)]"
-                    : "text-[var(--muted)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
+            {PERIODS.map((p) => {
+              const isSelected = period === p.value;
+              return (
+                <button
+                  key={p.value}
+                  onClick={() => setPeriod(p.value)}
+                  disabled={loading && isSelected}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 ${
+                    isSelected
+                      ? "bg-[var(--surface-elevated)] text-[var(--foreground)] font-semibold shadow-xs border border-[var(--border)]"
+                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  {isSelected && loading && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping" />
+                  )}
+                  <span>{p.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Refresh button */}
@@ -138,58 +153,129 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* ─── Loading Skeleton Grid ──────────────────────────────────────── */}
-      {loading && !dashboardData && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="h-28 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
-            ))}
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="h-72 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
-            <div className="h-72 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
-          </div>
+      {/* ─── Top Shimmer Loading Progress Bar (Active during all fetches) ─── */}
+      {loading && (
+        <div className="w-full h-1 bg-indigo-500/10 rounded-full overflow-hidden relative -mt-4">
+          <div className="h-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-indigo-500 shimmer w-full" />
         </div>
       )}
 
-      {/* ─── Loaded Dashboard Content ──────────────────────────────────── */}
-      {dashboardData && (
-        <>
-          {/* 1. Primary 5 KPI Cards */}
+      {/* ─── 1. First-Time Loading Shimmer Skeleton Grid ────────────────── */}
+      {!dashboardData && loading ? (
+        <div className="space-y-8 animate-in">
+          {/* 5 Shimmer KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {[
+              "Total Registered Users",
+              "Active Monthly Users",
+              "VIP Entitlements",
+              "Gross & Net Revenue",
+              "AI Engine Token Cost",
+            ].map((title, i) => (
+              <div
+                key={i}
+                className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] space-y-3 relative overflow-hidden"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="h-3.5 w-24 bg-[var(--surface-input)] rounded animate-pulse" />
+                  <div className="w-8 h-8 rounded-lg bg-[var(--surface-input)] animate-pulse" />
+                </div>
+                <div className="h-7 w-32 bg-[var(--surface-input)] rounded-lg animate-pulse" />
+                <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="h-4 w-14 bg-[var(--surface-input)] rounded animate-pulse" />
+                  <div className="h-3 w-20 bg-[var(--surface-input)] rounded animate-pulse" />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* 4 Shimmer Health Indicators */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="p-3.5 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-between"
+              >
+                <div className="space-y-1.5">
+                  <div className="h-3 w-20 bg-[var(--surface-input)] rounded animate-pulse" />
+                  <div className="h-4 w-12 bg-[var(--surface-input)] rounded animate-pulse" />
+                </div>
+                <div className="w-5 h-5 rounded-full bg-[var(--surface-input)] animate-pulse" />
+              </div>
+            ))}
+          </div>
+
+          {/* Shimmer Charts Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="p-6 rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] space-y-5"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-44 bg-[var(--surface-input)] rounded animate-pulse" />
+                    <div className="h-3 w-64 bg-[var(--surface-input)] rounded animate-pulse" />
+                  </div>
+                  <div className="h-6 w-20 bg-[var(--surface-input)] rounded-lg animate-pulse" />
+                </div>
+                <div className="h-60 w-full rounded-xl bg-[var(--surface-input)]/50 animate-pulse flex items-end justify-between p-4 gap-2">
+                  {[40, 65, 30, 80, 55, 90, 70, 85, 60, 95, 75, 100].map((h, barIdx) => (
+                    <div
+                      key={barIdx}
+                      className="w-full bg-[var(--surface-input)] rounded-t animate-pulse"
+                      style={{ height: `${h}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : dashboardData && (
+        <div className={`space-y-8 transition-opacity duration-300 ${loading ? "opacity-75" : "opacity-100"}`}>
+          {/* 1. Primary 5 KPI Cards with Deep Linking */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <KPICard
               kpi={dashboardData.kpis.total_users}
               icon={Users}
               iconColor="text-blue-500"
+              href="/users"
             />
             <KPICard
               kpi={dashboardData.kpis.active_users}
               icon={UserCheck}
               iconColor="text-emerald-500"
               subtext="MAU / 30d active"
+              href="/analytics/users"
             />
             <KPICard
               kpi={dashboardData.kpis.vip_users}
               icon={Crown}
               iconColor="text-amber-500"
               subtext="active entitlements"
+              href="/subscriptions"
             />
             <KPICard
               kpi={dashboardData.kpis.revenue}
               icon={DollarSign}
               iconColor="text-emerald-600 dark:text-emerald-400"
+              href="/analytics/revenue"
             />
             <KPICard
               kpi={dashboardData.kpis.ai_cost}
               icon={Cpu}
               iconColor="text-indigo-500"
+              href="/analytics/ai"
             />
           </div>
 
           {/* 2. Secondary Health Indicators Row */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-between">
+            <a
+              href="/analytics/guest-funnel"
+              className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-all flex items-center justify-between group"
+            >
               <div>
                 <span className="text-[11px] text-[var(--muted)] font-medium block">Guest Conversion</span>
                 <span className="text-sm font-bold text-[var(--foreground)] font-mono">
@@ -199,9 +285,12 @@ export default function AdminDashboardPage() {
               <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                 {dashboardData.kpis.guest_conversion.formatted_change}
               </span>
-            </div>
+            </a>
 
-            <div className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-between">
+            <a
+              href="/analytics/ai"
+              className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-all flex items-center justify-between group"
+            >
               <div>
                 <span className="text-[11px] text-[var(--muted)] font-medium block">AI Generations</span>
                 <span className="text-sm font-bold text-[var(--foreground)] font-mono">
@@ -211,9 +300,12 @@ export default function AdminDashboardPage() {
               <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
                 {dashboardData.kpis.ai_generations.formatted_change}
               </span>
-            </div>
+            </a>
 
-            <div className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-between">
+            <a
+              href="/reports"
+              className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-all flex items-center justify-between group"
+            >
               <div>
                 <span className="text-[11px] text-[var(--muted)] font-medium block">Pending Reports</span>
                 <span className="text-sm font-bold text-[var(--foreground)] font-mono">
@@ -221,9 +313,12 @@ export default function AdminDashboardPage() {
                 </span>
               </div>
               <ShieldAlert className="w-4 h-4 text-amber-500" />
-            </div>
+            </a>
 
-            <div className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-between">
+            <a
+              href="/logs"
+              className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-all flex items-center justify-between group"
+            >
               <div>
                 <span className="text-[11px] text-[var(--muted)] font-medium block">System Errors</span>
                 <span className="text-sm font-bold text-[var(--foreground)] font-mono">
@@ -231,7 +326,7 @@ export default function AdminDashboardPage() {
                 </span>
               </div>
               <Activity className="w-4 h-4 text-emerald-500" />
-            </div>
+            </a>
           </div>
 
           {/* 3. Charts Grid — Row 1: Growth & VIPs */}
@@ -296,7 +391,7 @@ export default function AdminDashboardPage() {
 
             <TopCharactersTable characters={characters} />
           </div>
-        </>
+        </div>
       )}
     </div>
   );

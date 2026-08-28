@@ -1,6 +1,5 @@
-﻿"use client";
-
-import { LucideIcon, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import Link from "next/link";
+import { LucideIcon, TrendingUp, TrendingDown, Minus, ArrowUpRight } from "lucide-react";
 import { DashboardKPIItem } from "@/lib/api";
 
 interface KPICardProps {
@@ -8,6 +7,8 @@ interface KPICardProps {
   icon: LucideIcon;
   iconColor?: string;
   subtext?: string;
+  href?: string;
+  onClick?: () => void;
 }
 
 export default function KPICard({
@@ -15,6 +16,8 @@ export default function KPICard({
   icon: Icon,
   iconColor = "text-indigo-500",
   subtext,
+  href,
+  onClick,
 }: KPICardProps) {
   const isUp = kpi.trend_direction === "up";
   const isDown = kpi.trend_direction === "down";
@@ -27,13 +30,18 @@ export default function KPICard({
 
   const TrendIcon = isUp ? TrendingUp : isDown ? TrendingDown : Minus;
 
-  return (
-    <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs hover:border-[var(--border-hover)] transition-all flex flex-col justify-between">
+  const content = (
+    <div className={`p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs hover:border-[var(--border-hover)] transition-all flex flex-col justify-between group ${href ? "cursor-pointer" : ""}`}>
       {/* Top row: Label & Icon */}
       <div className="flex items-center justify-between gap-2 mb-3">
-        <span className="text-xs font-medium text-[var(--muted)] truncate">
-          {kpi.label}
-        </span>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-xs font-medium text-[var(--muted)] truncate">
+            {kpi.label}
+          </span>
+          {href && (
+            <ArrowUpRight className="w-3 h-3 text-[var(--muted-soft)] opacity-0 group-hover:opacity-100 transition-opacity" />
+          )}
+        </div>
         <div className={`w-8 h-8 rounded-lg bg-[var(--surface-input)] border border-[var(--border-subtle)] flex items-center justify-center ${iconColor} flex-shrink-0`}>
           <Icon className="w-4 h-4" />
         </div>
@@ -63,4 +71,15 @@ export default function KPICard({
       </div>
     </div>
   );
+
+  if (href) {
+    return (
+      <Link href={href} className="block">
+        {content}
+      </Link>
+    );
+  }
+
+  return content;
 }
+

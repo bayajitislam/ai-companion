@@ -202,6 +202,12 @@ body {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
 .animate-in      { animation: fadeIn 0.2s ease forwards; }
 .slide-in-bottom { animation: slideInFromBottom 0.25s ease forwards; }
 .slide-in-top    { animation: slideInFromTop 0.2s ease forwards; }
+.shimmer         { animation: shimmer 1.5s infinite; }

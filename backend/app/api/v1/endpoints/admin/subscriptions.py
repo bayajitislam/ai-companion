@@ -36,7 +36,19 @@ def map_plan_name(product_id: Optional[str]) -> str:
     return product_id
 
 
+def _safe_datetime(val: Any) -> Optional[datetime]:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val if val.tzinfo else val.replace(tzinfo=timezone.utc)
+    from datetime import date
+    if isinstance(val, date):
+        return datetime.combine(val, datetime.min.time(), tzinfo=timezone.utc)
+    return None
+
+
 @router.get("", response_model=AdminSubscriptionListResponse)
+@router.get("/", response_model=AdminSubscriptionListResponse, include_in_schema=False)
 async def list_subscriptions(
     response: Response,
     db: AsyncSession = Depends(get_db),
@@ -111,15 +123,12 @@ async def list_subscriptions(
         prod_id = latest_tx.product_id if latest_tx else None
         tx_store = latest_tx.store if latest_tx else None
         tx_env = latest_tx.environment if latest_tx else None
-        tx_expires = latest_tx.expires_at if latest_tx else None
-        tx_purchased = latest_tx.purchased_at or (latest_tx.created_at if latest_tx else None)
+        tx_expires = _safe_datetime(latest_tx.expires_at) if latest_tx else None
+        tx_purchased = _safe_datetime(latest_tx.purchased_at or latest_tx.created_at) if latest_tx else None
         orig_id = latest_tx.original_transaction_id if latest_tx else None
         latest_id = latest_tx.transaction_id if latest_tx else None
 
         # Determine status:
-        # - CANCELLED: user currently has active VIP, but latest event is CANCELLATION (will not renew)
-        # - ACTIVE: user is_premium == True and not cancelled
-        # - EXPIRED: user is_premium == False or expires_at passed
         if u.is_premium:
             if latest_tx and latest_tx.event_type == "CANCELLATION":
                 sub_status = "CANCELLED"
@@ -157,8 +166,8 @@ async def list_subscriptions(
                 latest_transaction_id=latest_id,
                 purchased_at=tx_purchased,
                 expires_at=tx_expires,
-                user_created_at=u.created_at,
-                last_active_date=datetime.combine(u.last_active_date, datetime.min.time(), tzinfo=timezone.utc) if u.last_active_date else None,
+                user_created_at=_safe_datetime(u.created_at) or now_utc,
+                last_active_date=_safe_datetime(u.last_active_date),
             )
         )
 
@@ -385,3 +394,60 @@ async def get_subscription_trends(
         )
 
     return AdminSubscriptionTrendsResponse(range=time_range, points=points)
+
+
+@router.get("/{user_id}", response_model=AdminSubscriptionItemResponse)
+async def get_subscription_by_user_id(
+    user_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(get_current_admin_user),
+) -> Any:
+    """Retrieve detailed VIP subscription and latest transaction for a specific user."""
+    from fastapi import HTTPException
+    u = await db.get(User, user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    tx_stmt = (
+        select(PaymentTransaction)
+        .where(PaymentTransaction.user_id == user_id)
+        .order_by(PaymentTransaction.created_at.desc())
+        .limit(1)
+    )
+    latest_tx = (await db.execute(tx_stmt)).scalar_one_or_none()
+
+    prod_id = latest_tx.product_id if latest_tx else None
+    tx_store = latest_tx.store if latest_tx else None
+    tx_env = latest_tx.environment if latest_tx else None
+    tx_expires = _safe_datetime(latest_tx.expires_at) if latest_tx else None
+    tx_purchased = _safe_datetime(latest_tx.purchased_at or latest_tx.created_at) if latest_tx else None
+    orig_id = latest_tx.original_transaction_id if latest_tx else None
+    latest_id = latest_tx.transaction_id if latest_tx else None
+
+    if u.is_premium:
+        if latest_tx and latest_tx.event_type == "CANCELLATION":
+            sub_status = "CANCELLED"
+        else:
+            sub_status = "ACTIVE"
+    else:
+        sub_status = "EXPIRED"
+
+    now_utc = datetime.now(timezone.utc)
+    return AdminSubscriptionItemResponse(
+        user_id=u.id,
+        user_email=u.email,
+        user_full_name=u.full_name,
+        is_premium=u.is_premium,
+        status=sub_status,
+        product_id=prod_id,
+        plan_name=map_plan_name(prod_id),
+        store=tx_store,
+        environment=tx_env,
+        original_transaction_id=orig_id,
+        latest_transaction_id=latest_id,
+        purchased_at=tx_purchased,
+        expires_at=tx_expires,
+        user_created_at=_safe_datetime(u.created_at) or now_utc,
+        last_active_date=_safe_datetime(u.last_active_date),
+    )
+

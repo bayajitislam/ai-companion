@@ -4,9 +4,6 @@ import { useEffect, useState } from "react";
 import { api, AppConfig, EnvStatusItem } from "@/lib/api";
 import Switch from "@/components/ui/Switch";
 import Toast from "@/components/ui/Toast";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { Button } from "@/components/ui/Button";
-import { LoadingState } from "@/components/ui/LoadingState";
 import {
   ShieldCheck,
   Cpu,
@@ -20,6 +17,11 @@ import {
   Lock,
   Sliders,
   RefreshCw,
+  Server,
+  Flame,
+  Layers,
+  Radio,
+  ExternalLink,
 } from "lucide-react";
 
 const PROVIDER_OPTIONS = [
@@ -29,10 +31,20 @@ const PROVIDER_OPTIONS = [
   { id: "openrouter", name: "OpenRouter / Custom AI", models: ["moonshot-v1-8k", "meta-llama/llama-3.3-70b-instruct"] },
 ];
 
+const CONFIG_TABS = [
+  { id: "all", label: "All Settings", icon: Layers },
+  { id: "security", label: "Environment & Vault", icon: ShieldCheck },
+  { id: "version", label: "App Version Control", icon: Smartphone },
+  { id: "routing", label: "AI Model Routing", icon: Sliders },
+  { id: "protection", label: "Limits & Circuit Breaker", icon: Zap },
+  { id: "admob", label: "AdMob Monetization", icon: DollarSign },
+];
+
 export default function ConfigPage() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [envStatus, setEnvStatus] = useState<EnvStatusItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState("all");
   const [savingSection, setSavingSection] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
@@ -54,7 +66,7 @@ export default function ConfigPage() {
   const [aiGenerationEnabled, setAiGenerationEnabled] = useState(true);
   const [globalDailyLimit, setGlobalDailyLimit] = useState(10000);
 
-  // App Release Version Control (Soft & Hard Updates)
+  // App Release Version Control
   const [minSupportedVersion, setMinSupportedVersion] = useState("1.0.0");
   const [latestVersion, setLatestVersion] = useState("1.0.0");
   const [forceUpdateMessage, setForceUpdateMessage] = useState("A critical update is required to continue using the application.");
@@ -126,7 +138,7 @@ export default function ConfigPage() {
     try {
       const res = await api.put("/admin/config", payload);
       applyConfigToState(res.data);
-      setToast({ msg: `System Vault: ${sectionName} parameters committed successfully.`, type: "success" });
+      setToast({ msg: `${sectionName} parameters committed successfully.`, type: "success" });
     } catch (err: any) {
       setToast({ msg: err.response?.data?.detail || `Failed to update ${sectionName}.`, type: "error" });
     } finally {
@@ -139,588 +151,631 @@ export default function ConfigPage() {
     return p ? p.models : ["gemini-2.5-flash"];
   };
 
-  if (loading) {
-    return <LoadingState message="Loading system configuration..." />;
-  }
-
   const isHardUpdateActive = minSupportedVersion !== "1.0.0" && minSupportedVersion === latestVersion;
 
   return (
-    <div className="space-y-6 w-full">
-      <PageHeader
-        title="Remote Config & Security"
-        description="Manage operational parameters, AdMob frequency, app release version constraints, and monitor server environment status."
-        eyebrow="System Vault & Command Gateway"
-        icon={<ShieldCheck className="w-5 h-5" />}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            icon={<RefreshCw className="w-3.5 h-3.5" />}
+    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 animate-in">
+      {/* ─── Header ───────────────────────────────────────────────────── */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-xl md:text-2xl font-bold text-[var(--foreground)] tracking-tight">
+              Remote Config & Security
+            </h1>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-mono">
+              System Command Gateway
+            </span>
+          </div>
+          <p className="text-xs md:text-sm text-[var(--muted)] mt-1">
+            Manage operational parameters, AdMob unit IDs, version constraints, model routing, and environment health.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
             onClick={fetchConfig}
+            disabled={loading}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] text-xs font-medium text-[var(--foreground)] hover:border-[var(--border-hover)] transition-all shadow-xs disabled:opacity-50"
           >
-            Refresh
-          </Button>
-        }
-      />
-
-      <div className="space-y-6 w-full">
-        {/* 1. SERVER ENVIRONMENT & SECURITY STATUS INSPECTOR */}
-        <div className="p-6 rounded-2xl border border-zinc-800 bg-[#0E0E12]/90 space-y-6 shadow-xl relative overflow-hidden">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2 font-mono">
-                  Server Environment & Security Status Inspector
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Read-only status inspector for server credentials loaded from <code className="text-emerald-400 font-bold">.env</code> or Docker environment variables.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-300">
-              <Lock className="w-3.5 h-3.5 text-emerald-400" />
-              <span>[SECURITY ENFORCED: NO HTTP SECRET WRITES]</span>
-            </div>
-          </div>
-
-          {/* Security Notice Callout */}
-          <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/20 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-            <div className="text-xs text-zinc-300 space-y-1">
-              <span className="font-bold text-emerald-400 block font-mono">ENHANCED SECURITY ARCHITECTURE</span>
-              <p className="text-zinc-400">
-                To prevent web security vulnerabilities and credential leakage, API keys, JWT secrets, and database credentials are managed strictly on the server via <code className="text-emerald-400 font-mono font-bold">.env</code> or Docker environment variables. Admin Panel web requests cannot mutate environment secrets.
-              </p>
-            </div>
-          </div>
-
-          {/* Environment Status Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {envStatus.map((item) => (
-              <div key={item.key} className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-2 relative">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{item.category}</span>
-                  {item.is_configured ? (
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" /> Configured
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> Not Set
-                    </span>
-                  )}
-                </div>
-                <div className="font-bold text-white text-sm font-mono">{item.name}</div>
-                <p className="text-xs text-zinc-400">{item.description}</p>
-                <div className="text-[11px] font-mono text-zinc-500 pt-2 border-t border-zinc-900/80 flex items-center justify-between flex-wrap gap-1">
-                  <span>KEY: <code className="text-zinc-300 font-bold">{item.key}</code></span>
-                  <span className={item.details?.includes("Supabase") ? "text-emerald-400 font-semibold" : "text-zinc-400"}>
-                    {item.details || (item.is_configured ? ".env / Docker" : "Optional")}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 2. PLAY STORE APP VERSIONING & UPDATE MANAGEMENT */}
-        <div className="p-6 rounded-2xl border border-zinc-800 bg-[#0E0E12]/90 space-y-6 shadow-xl relative overflow-hidden group">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                <Smartphone className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2 font-mono">
-                  App Release & Version Enforcement
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Enforce client version constraints on launch (Soft optional alert vs Hard mandatory block).
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 self-end md:self-auto">
-              {isHardUpdateActive ? (
-                <span className="px-3 py-1 rounded-lg text-xs font-mono font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center gap-1.5 animate-pulse">
-                  <AlertCircle className="w-3.5 h-3.5" /> [MODE: MANDATORY HARD UPDATE]
-                </span>
-              ) : (
-                <span className="px-3 py-1 rounded-lg text-xs font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> [MODE: SOFT OPTIONAL UPDATE]
-                </span>
-              )}
-            <Button
-              variant="primary"
-              size="sm"
-              loading={savingSection === "Version Control"}
-              icon={<Save className="w-3.5 h-3.5" />}
-              onClick={() =>
-                savePartialConfig(
-                  {
-                    min_supported_version: minSupportedVersion,
-                    latest_version: latestVersion,
-                    force_update_message: forceUpdateMessage,
-                    play_store_url: playStoreUrl,
-                  },
-                  "Version Control"
-                )
-              }
-            >
-              {savingSection === "Version Control" ? "Saving..." : "Save Version Control"}
-            </Button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Latest Released APK Version</label>
-              <input
-                type="text"
-                value={latestVersion}
-                onChange={(e) => setLatestVersion(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white font-mono text-sm focus:border-cyan-500 outline-none"
-                placeholder="1.2.0"
-              />
-              <span className="text-[11px] text-zinc-500 block">Version tag currently active in Google Play Store.</span>
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Minimum Supported Client Version</label>
-              <input
-                type="text"
-                value={minSupportedVersion}
-                onChange={(e) => setMinSupportedVersion(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white font-mono text-sm focus:border-cyan-500 outline-none"
-                placeholder="1.0.0"
-              />
-              <span className="text-[11px] text-zinc-500 block">Clients below this version will be hard-blocked with mandatory update prompt.</span>
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1.5 md:col-span-2">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Update Prompt Message</label>
-              <input
-                type="text"
-                value={forceUpdateMessage}
-                onChange={(e) => setForceUpdateMessage(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white text-sm focus:border-cyan-500 outline-none"
-              />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1.5 md:col-span-2">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Google Play Store URL</label>
-              <input
-                type="text"
-                value={playStoreUrl}
-                onChange={(e) => setPlayStoreUrl(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white font-mono text-sm focus:border-cyan-500 outline-none"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* 3. DYNAMIC MULTI-PROVIDER AI MODEL ROUTING */}
-        <div className="p-6 rounded-2xl border border-zinc-800 bg-[#0E0E12]/90 space-y-6 shadow-xl">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                <Sliders className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2 font-mono">
-                  Multi-Provider Model Routing Gateway
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Route Free vs VIP users to different AI engines and models in real-time.
-                </p>
-              </div>
-            </div>
-
-            <Button
-              variant="primary"
-              size="sm"
-              loading={savingSection === "Model Routing"}
-              icon={<Save className="w-3.5 h-3.5" />}
-              onClick={() =>
-                savePartialConfig(
-                  {
-                    free_user_provider: freeProvider,
-                    free_user_model: freeModel,
-                    vip_user_provider: vipProvider,
-                    vip_user_model: vipModel,
-                  },
-                  "Model Routing"
-                )
-              }
-            >
-              {savingSection === "Model Routing" ? "Saving..." : "Save Model Routes"}
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Free Tier */}
-            <div className="p-5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-4">
-              <div className="flex items-center gap-2 text-amber-400 font-bold font-mono text-xs uppercase tracking-wider pb-2 border-b border-zinc-900">
-                <Cpu className="w-4 h-4" /> Free User Route
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-zinc-400">Active Provider</label>
-                <select
-                  value={freeProvider}
-                  onChange={(e) => {
-                    const p = e.target.value;
-                    setFreeProvider(p);
-                    setFreeModel(getAvailableModels(p)[0]);
-                  }}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white font-mono text-xs outline-none focus:border-amber-500"
-                >
-                  {PROVIDER_OPTIONS.map((o) => (
-                    <option key={o.id} value={o.id}>{o.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-zinc-400">Model</label>
-                <select
-                  value={freeModel}
-                  onChange={(e) => setFreeModel(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white font-mono text-xs outline-none focus:border-amber-500"
-                >
-                  {getAvailableModels(freeProvider).map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* VIP Tier */}
-            <div className="p-5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-4">
-              <div className="flex items-center gap-2 text-violet-400 font-bold font-mono text-xs uppercase tracking-wider pb-2 border-b border-zinc-900">
-                <Crown className="w-4 h-4" /> VIP Subscriber Route
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-zinc-400">Active Provider</label>
-                <select
-                  value={vipProvider}
-                  onChange={(e) => {
-                    const p = e.target.value;
-                    setVipProvider(p);
-                    setVipModel(getAvailableModels(p)[0]);
-                  }}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white font-mono text-xs outline-none focus:border-violet-500"
-                >
-                  {PROVIDER_OPTIONS.map((o) => (
-                    <option key={o.id} value={o.id}>{o.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-zinc-400">Model</label>
-                <select
-                  value={vipModel}
-                  onChange={(e) => setVipModel(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-white font-mono text-xs outline-none focus:border-violet-500"
-                >
-                  {getAvailableModels(vipProvider).map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* 4. EMERGENCY CIRCUIT BREAKER & COST PROTECTION */}
-        <div className="p-6 rounded-2xl border border-zinc-800 bg-[#0E0E12]/90 space-y-6 shadow-xl relative">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                <Zap className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2 font-mono">
-                  Emergency Circuit Breaker & Platform Limits
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Halt platform-wide AI requests or enforce daily global token/message thresholds.
-                </p>
-              </div>
-            </div>
-
-            <Button
-              variant="primary"
-              size="sm"
-              loading={savingSection === "System Protection"}
-              icon={<Save className="w-3.5 h-3.5" />}
-              onClick={() =>
-                savePartialConfig(
-                  {
-                    ai_generation_enabled: aiGenerationEnabled,
-                    global_daily_ai_limit: Number(globalDailyLimit),
-                    maintenance_mode: maintenanceMode,
-                    max_daily_free_messages: Number(maxFreeMsgs),
-                    guest_ai_replies_limit: Number(guestAiRepliesLimit),
-                    rewarded_ad_bonus_messages: Number(rewardedAdBonusMsgs),
-                    rewarded_ads_enabled: rewardedAdsEnabled,
-                    vip_limits_enabled: vipLimitsEnabled,
-                    vip_daily_ai_limit: Number(vipDailyLimit),
-                    daily_streak_banner_enabled: dailyStreakBannerEnabled,
-                  },
-                  "System Protection"
-                )
-              }
-            >
-              {savingSection === "System Protection" ? "Saving..." : "Save Protection"}
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
-              <div>
-                <span className="font-bold text-white block flex items-center gap-2 font-mono text-sm">
-                  <span>AI Generation Gateway</span>
-                  {aiGenerationEnabled ? (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      [STATUS: ONLINE]
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40 animate-pulse">
-                      [STATUS: PAUSED]
-                    </span>
-                  )}
-                </span>
-                <span className="text-xs text-zinc-400">Toggle ON to route AI requests, OFF to immediately return HTTP 503.</span>
-              </div>
-              <Switch checked={aiGenerationEnabled} onChange={setAiGenerationEnabled} />
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
-              <div>
-                <span className="font-bold text-white block flex items-center gap-2 font-mono text-sm">
-                  <span>Maintenance Mode</span>
-                  {maintenanceMode ? (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40">
-                      [ACTIVE]
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      [NORMAL]
-                    </span>
-                  )}
-                </span>
-                <span className="text-xs text-zinc-400">Puts app into maintenance state with friendly user prompt.</span>
-              </div>
-              <Switch checked={maintenanceMode} onChange={setMaintenanceMode} />
-            </div>
-
-            {/* Daily Streak Banner Master Toggle */}
-            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
-              <div>
-                <span className="font-bold text-white block flex items-center gap-2 font-mono text-sm">
-                  <span>Daily Streak Banner & Milestone Bonuses</span>
-                  {dailyStreakBannerEnabled ? (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                      [SHOWN]
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-zinc-500/20 text-zinc-400 border border-zinc-500/30">
-                      [HIDDEN]
-                    </span>
-                  )}
-                </span>
-                <span className="text-xs text-zinc-400">Controls whether the login streak retention banner appears on the user's home screen.</span>
-              </div>
-              <Switch checked={dailyStreakBannerEnabled} onChange={setDailyStreakBannerEnabled} />
-            </div>
-
-            {/* Rewarded Ads Master Toggle */}
-            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
-              <div>
-                <span className="font-bold text-white block flex items-center gap-2 font-mono text-sm">
-                  <span>Rewarded Ads Bonus Quota</span>
-                  {rewardedAdsEnabled ? (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      [ENABLED]
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                      [DISABLED]
-                    </span>
-                  )}
-                </span>
-                <span className="text-xs text-zinc-400">Allows free users to watch Rewarded Ads to extend daily message quota.</span>
-              </div>
-              <Switch checked={rewardedAdsEnabled} onChange={setRewardedAdsEnabled} />
-            </div>
-
-            {/* VIP Limit Enforcement Toggle */}
-            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
-              <div>
-                <span className="font-bold text-white block flex items-center gap-2 font-mono text-sm">
-                  <span>VIP Daily Quota Cap</span>
-                  {vipLimitsEnabled ? (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                      [LIMITED]
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-violet-500/20 text-violet-400 border border-violet-500/30">
-                      [UNLIMITED]
-                    </span>
-                  )}
-                </span>
-                <span className="text-xs text-zinc-400">Enforces daily AI message cap for VIP subscribers if enabled.</span>
-              </div>
-              <Switch checked={vipLimitsEnabled} onChange={setVipLimitsEnabled} />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Max Daily Free Messages Per User</label>
-              <input
-                type="number"
-                value={maxFreeMsgs}
-                onChange={(e) => setMaxFreeMsgs(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white font-mono text-sm font-bold focus:border-rose-500 outline-none"
-              />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-amber-400 uppercase tracking-wider font-mono">Guest Trial AI Message Limit</label>
-              <input
-                type="number"
-                min="0"
-                value={guestAiRepliesLimit}
-                onChange={(e) => setGuestAiRepliesLimit(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-amber-400 font-mono text-sm font-bold focus:border-amber-500 outline-none"
-              />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Rewarded Ad Bonus (+Messages Per View)</label>
-              <input
-                type="number"
-                value={rewardedAdBonusMsgs}
-                onChange={(e) => setRewardedAdBonusMsgs(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-emerald-400 font-mono text-sm font-bold focus:border-emerald-500 outline-none"
-              />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Global Daily AI Message Threshold</label>
-              <input
-                type="number"
-                value={globalDailyLimit}
-                onChange={(e) => setGlobalDailyLimit(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white font-mono text-sm font-bold focus:border-rose-500 outline-none"
-              />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">VIP User Daily Message Cap (If Active)</label>
-              <input
-                type="number"
-                value={vipDailyLimit}
-                onChange={(e) => setVipDailyLimit(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-violet-400 font-mono text-sm font-bold focus:border-violet-500 outline-none"
-                disabled={!vipLimitsEnabled}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* 5. ADMOB MONETIZATION PROTOCOLS */}
-        <div className="p-6 rounded-2xl border border-zinc-800 bg-[#0E0E12]/90 space-y-6 shadow-xl">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                <DollarSign className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2 font-mono">
-                  Google AdMob Monetization Protocols
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Remote AdMob ad unit IDs and master monetization toggle for mobile applications.
-                </p>
-              </div>
-            </div>
-
-            <Button
-              variant="primary"
-              size="sm"
-              loading={savingSection === "AdMob Monetization"}
-              icon={<Save className="w-3.5 h-3.5" />}
-              onClick={() =>
-                savePartialConfig(
-                  {
-                    admob_enabled: admobEnabled,
-                    ad_banner_unit_id: bannerId,
-                    ad_interstitial_unit_id: interstitialId,
-                    ad_rewarded_unit_id: rewardedId,
-                  },
-                  "AdMob Monetization"
-                )
-              }
-            >
-              {savingSection === "AdMob Monetization" ? "Saving..." : "Save AdMob Config"}
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 md:col-span-2">
-              <div>
-                <span className="font-bold text-white block font-mono text-sm">AdMob SDK Master Switch</span>
-                <span className="text-xs text-zinc-400">Enables or disables all banner, interstitial, and rewarded ad placements globally.</span>
-              </div>
-              <Switch checked={admobEnabled} onChange={setAdmobEnabled} />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Banner Ad Unit ID</label>
-              <input
-                type="text"
-                value={bannerId}
-                onChange={(e) => setBannerId(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-emerald-500 outline-none"
-                placeholder="ca-app-pub-..."
-              />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Interstitial Ad Unit ID</label>
-              <input
-                type="text"
-                value={interstitialId}
-                onChange={(e) => setInterstitialId(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-emerald-500 outline-none"
-                placeholder="ca-app-pub-..."
-              />
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5 md:col-span-2">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider font-mono">Rewarded Ad Unit ID</label>
-              <input
-                type="text"
-                value={rewardedId}
-                onChange={(e) => setRewardedId(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm font-mono focus:border-emerald-500 outline-none"
-                placeholder="ca-app-pub-..."
-              />
-            </div>
-          </div>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-indigo-500" : ""}`} />
+            <span>Refresh</span>
+          </button>
         </div>
       </div>
+
+      {/* ─── Top Shimmer Loading Progress Bar ─────────────────────────── */}
+      {(loading || savingSection) && (
+        <div className="w-full h-1 bg-indigo-500/10 rounded-full overflow-hidden relative -mt-4">
+          <div className="h-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-indigo-500 shimmer w-full" />
+        </div>
+      )}
+
+      {/* ─── Category Navigation Tabs ──────────────────────────────────── */}
+      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] overflow-x-auto">
+        {CONFIG_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
+                isActive
+                  ? "bg-[var(--surface-elevated)] text-[var(--foreground)] font-semibold shadow-xs border border-[var(--border)]"
+                  : "text-[var(--muted)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 ${isActive ? "text-indigo-500" : ""}`} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ─── Skeleton on Cold Load ────────────────────────────────────── */}
+      {loading && !config ? (
+        <div className="space-y-6">
+          <div className="h-48 rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
+          <div className="h-64 rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] animate-pulse" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {/* 1. SERVER ENVIRONMENT & SECURITY STATUS INSPECTOR */}
+          {(activeTab === "all" || activeTab === "security") && (
+            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm md:text-base font-bold text-[var(--foreground)] flex items-center gap-2">
+                      Server Environment & Security Status
+                    </h2>
+                    <p className="text-xs text-[var(--muted)]">
+                      Read-only status inspector for server credentials loaded from <code className="text-emerald-500 font-mono">.env</code> or Docker environment variables.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] text-xs font-mono text-[var(--muted)]">
+                  <Lock className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>[NO HTTP SECRET WRITES]</span>
+                </div>
+              </div>
+
+              {/* Security Architecture Callout */}
+              <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20 flex items-start gap-3">
+                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                <div className="text-xs text-[var(--muted)] space-y-1">
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400 block">ENHANCED SECURITY ARCHITECTURE</span>
+                  <p>
+                    To prevent web security vulnerabilities and credential leakage, API keys, JWT secrets, and database credentials are managed strictly on the server via <code className="text-emerald-600 dark:text-emerald-400 font-mono">.env</code> or container environment variables.
+                  </p>
+                </div>
+              </div>
+
+              {/* Environment Status Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {envStatus.map((item) => (
+                  <div key={item.key} className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-2 relative">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--muted)]">{item.category}</span>
+                      {item.is_configured ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Configured
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3" /> Not Set
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-bold text-[var(--foreground)] text-xs font-mono">{item.name}</div>
+                    <p className="text-[11px] text-[var(--muted)]">{item.description}</p>
+                    <div className="text-[10px] font-mono text-[var(--muted-soft)] pt-2 border-t border-[var(--border)] flex items-center justify-between flex-wrap gap-1">
+                      <span>KEY: <code className="text-[var(--foreground)] font-bold">{item.key}</code></span>
+                      <span className={item.details?.includes("Supabase") ? "text-emerald-500 font-semibold" : "text-[var(--muted)]"}>
+                        {item.details || (item.is_configured ? ".env / Docker" : "Optional")}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 2. PLAY STORE APP VERSIONING & UPDATE MANAGEMENT */}
+          {(activeTab === "all" || activeTab === "version") && (
+            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm md:text-base font-bold text-[var(--foreground)] flex items-center gap-2">
+                      App Release & Version Enforcement
+                    </h2>
+                    <p className="text-xs text-[var(--muted)]">
+                      Enforce client version constraints on launch (Soft optional alert vs Hard mandatory block).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 flex-wrap">
+                  {isHardUpdateActive ? (
+                    <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 flex items-center gap-1.5 animate-pulse">
+                      <AlertCircle className="w-3.5 h-3.5" /> [MANDATORY HARD UPDATE]
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> [SOFT OPTIONAL UPDATE]
+                    </span>
+                  )}
+
+                  <button
+                    disabled={savingSection === "Version Control"}
+                    onClick={() =>
+                      savePartialConfig(
+                        {
+                          min_supported_version: minSupportedVersion,
+                          latest_version: latestVersion,
+                          force_update_message: forceUpdateMessage,
+                          play_store_url: playStoreUrl,
+                        },
+                        "Version Control"
+                      )
+                    }
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingSection === "Version Control" ? "Saving..." : "Save Version Policy"}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Latest Released APK Version</label>
+                  <input
+                    type="text"
+                    value={latestVersion}
+                    onChange={(e) => setLatestVersion(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-cyan-500 outline-none"
+                    placeholder="1.2.0"
+                  />
+                  <span className="text-[11px] text-[var(--muted-soft)] block">Active version tag in Google Play Store.</span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Minimum Supported Client Version</label>
+                  <input
+                    type="text"
+                    value={minSupportedVersion}
+                    onChange={(e) => setMinSupportedVersion(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-cyan-500 outline-none"
+                    placeholder="1.0.0"
+                  />
+                  <span className="text-[11px] text-[var(--muted-soft)] block">Clients below this version are hard-blocked on startup.</span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5 md:col-span-2">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Update Prompt Message</label>
+                  <input
+                    type="text"
+                    value={forceUpdateMessage}
+                    onChange={(e) => setForceUpdateMessage(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs focus:border-cyan-500 outline-none"
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5 md:col-span-2">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Google Play Store URL</label>
+                  <input
+                    type="text"
+                    value={playStoreUrl}
+                    onChange={(e) => setPlayStoreUrl(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-cyan-500 outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 3. DYNAMIC MULTI-PROVIDER AI MODEL ROUTING */}
+          {(activeTab === "all" || activeTab === "routing") && (
+            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                    <Sliders className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm md:text-base font-bold text-[var(--foreground)] flex items-center gap-2">
+                      Multi-Provider Model Routing Gateway
+                    </h2>
+                    <p className="text-xs text-[var(--muted)]">
+                      Route Free vs VIP users to different AI engines and model tiers in real-time.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  disabled={savingSection === "Model Routing"}
+                  onClick={() =>
+                    savePartialConfig(
+                      {
+                        free_user_provider: freeProvider,
+                        free_user_model: freeModel,
+                        vip_user_provider: vipProvider,
+                        vip_user_model: vipModel,
+                      },
+                      "Model Routing"
+                    )
+                  }
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingSection === "Model Routing" ? "Saving..." : "Save Model Routes"}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Free Tier */}
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-3.5">
+                  <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold text-xs uppercase tracking-wider pb-2 border-b border-[var(--border)]">
+                    <Cpu className="w-4 h-4" />
+                    <span>Free User Route</span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[var(--foreground)]">Active Provider</label>
+                    <select
+                      value={freeProvider}
+                      onChange={(e) => {
+                        const p = e.target.value;
+                        setFreeProvider(p);
+                        setFreeModel(getAvailableModels(p)[0]);
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-amber-500"
+                    >
+                      {PROVIDER_OPTIONS.map((o) => (
+                        <option key={o.id} value={o.id}>{o.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[var(--foreground)]">Model</label>
+                    <select
+                      value={freeModel}
+                      onChange={(e) => setFreeModel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-amber-500"
+                    >
+                      {getAvailableModels(freeProvider).map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* VIP Tier */}
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-3.5">
+                  <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-xs uppercase tracking-wider pb-2 border-b border-[var(--border)]">
+                    <Crown className="w-4 h-4 text-amber-500" />
+                    <span>VIP Subscriber Route</span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[var(--foreground)]">Active Provider</label>
+                    <select
+                      value={vipProvider}
+                      onChange={(e) => {
+                        const p = e.target.value;
+                        setVipProvider(p);
+                        setVipModel(getAvailableModels(p)[0]);
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-indigo-500"
+                    >
+                      {PROVIDER_OPTIONS.map((o) => (
+                        <option key={o.id} value={o.id}>{o.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[var(--foreground)]">Model</label>
+                    <select
+                      value={vipModel}
+                      onChange={(e) => setVipModel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-indigo-500"
+                    >
+                      {getAvailableModels(vipProvider).map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 4. EMERGENCY CIRCUIT BREAKER & COST PROTECTION */}
+          {(activeTab === "all" || activeTab === "protection") && (
+            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                    <Zap className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm md:text-base font-bold text-[var(--foreground)] flex items-center gap-2">
+                      Emergency Circuit Breaker & Platform Limits
+                    </h2>
+                    <p className="text-xs text-[var(--muted)]">
+                      Halt platform-wide AI generation or configure daily quota ceilings.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  disabled={savingSection === "System Protection"}
+                  onClick={() =>
+                    savePartialConfig(
+                      {
+                        ai_generation_enabled: aiGenerationEnabled,
+                        global_daily_ai_limit: Number(globalDailyLimit),
+                        maintenance_mode: maintenanceMode,
+                        max_daily_free_messages: Number(maxFreeMsgs),
+                        guest_ai_replies_limit: Number(guestAiRepliesLimit),
+                        rewarded_ad_bonus_messages: Number(rewardedAdBonusMsgs),
+                        rewarded_ads_enabled: rewardedAdsEnabled,
+                        vip_limits_enabled: vipLimitsEnabled,
+                        vip_daily_ai_limit: Number(vipDailyLimit),
+                        daily_streak_banner_enabled: dailyStreakBannerEnabled,
+                      },
+                      "System Protection"
+                    )
+                  }
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingSection === "System Protection" ? "Saving..." : "Save Protection"}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* AI Gateway Kill Switch */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
+                  <div>
+                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
+                      <span>AI Generation Gateway</span>
+                      {aiGenerationEnabled ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          ONLINE
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 animate-pulse">
+                          PAUSED
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">Toggle OFF to immediately halt all AI inference calls with HTTP 503.</span>
+                  </div>
+                  <Switch checked={aiGenerationEnabled} onChange={setAiGenerationEnabled} />
+                </div>
+
+                {/* Maintenance Mode */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
+                  <div>
+                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
+                      <span>Maintenance Mode</span>
+                      {maintenanceMode ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                          ACTIVE
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          NORMAL
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">Puts the mobile application into scheduled maintenance state.</span>
+                  </div>
+                  <Switch checked={maintenanceMode} onChange={setMaintenanceMode} />
+                </div>
+
+                {/* Daily Streak Retention */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
+                  <div>
+                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
+                      <span>Daily Streak Retention Banner</span>
+                      {dailyStreakBannerEnabled ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          SHOWN
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-500/10 text-zinc-500 border border-zinc-500/20">
+                          HIDDEN
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">Controls whether login streak bonus displays on the client home screen.</span>
+                  </div>
+                  <Switch checked={dailyStreakBannerEnabled} onChange={setDailyStreakBannerEnabled} />
+                </div>
+
+                {/* Rewarded Ads Toggle */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
+                  <div>
+                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
+                      <span>Rewarded Ads Bonus Messages</span>
+                      {rewardedAdsEnabled ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          ENABLED
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          DISABLED
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">Allow free tier users to watch ads for bonus message quota.</span>
+                  </div>
+                  <Switch checked={rewardedAdsEnabled} onChange={setRewardedAdsEnabled} />
+                </div>
+
+                {/* VIP Limit Enforcement */}
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] md:col-span-2">
+                  <div>
+                    <div className="font-bold text-[var(--foreground)] flex items-center gap-2 text-xs">
+                      <span>VIP Daily Quota Cap</span>
+                      {vipLimitsEnabled ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          LIMITED
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                          UNLIMITED
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">Enforces a daily ceiling on VIP subscriber AI requests if enabled.</span>
+                  </div>
+                  <Switch checked={vipLimitsEnabled} onChange={setVipLimitsEnabled} />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Max Daily Free Messages</label>
+                  <input
+                    type="number"
+                    value={maxFreeMsgs}
+                    onChange={(e) => setMaxFreeMsgs(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs font-bold focus:border-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-amber-600 dark:text-amber-400">Guest Trial AI Message Limit</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={guestAiRepliesLimit}
+                    onChange={(e) => setGuestAiRepliesLimit(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-amber-600 dark:text-amber-400 font-mono text-xs font-bold focus:border-amber-500 outline-none"
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Rewarded Ad Bonus (+Messages / View)</label>
+                  <input
+                    type="number"
+                    value={rewardedAdBonusMsgs}
+                    onChange={(e) => setRewardedAdBonusMsgs(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-emerald-600 dark:text-emerald-400 font-mono text-xs font-bold focus:border-emerald-500 outline-none"
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Global Daily Platform Limit</label>
+                  <input
+                    type="number"
+                    value={globalDailyLimit}
+                    onChange={(e) => setGlobalDailyLimit(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs font-bold focus:border-indigo-500 outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. ADMOB MONETIZATION PROTOCOLS */}
+          {(activeTab === "all" || activeTab === "admob") && (
+            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                    <DollarSign className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm md:text-base font-bold text-[var(--foreground)] flex items-center gap-2">
+                      Google AdMob Monetization Protocols
+                    </h2>
+                    <p className="text-xs text-[var(--muted)]">
+                      Remote AdMob ad unit IDs and master monetization toggle for mobile clients.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  disabled={savingSection === "AdMob Monetization"}
+                  onClick={() =>
+                    savePartialConfig(
+                      {
+                        admob_enabled: admobEnabled,
+                        ad_banner_unit_id: bannerId,
+                        ad_interstitial_unit_id: interstitialId,
+                        ad_rewarded_unit_id: rewardedId,
+                      },
+                      "AdMob Monetization"
+                    )
+                  }
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingSection === "AdMob Monetization" ? "Saving..." : "Save AdMob Config"}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] md:col-span-2">
+                  <div>
+                    <span className="font-bold text-[var(--foreground)] block text-xs">AdMob SDK Master Switch</span>
+                    <span className="text-[11px] text-[var(--muted)]">Globally toggles all mobile banner, interstitial, and rewarded ad placements.</span>
+                  </div>
+                  <Switch checked={admobEnabled} onChange={setAdmobEnabled} />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Banner Ad Unit ID</label>
+                  <input
+                    type="text"
+                    value={bannerId}
+                    onChange={(e) => setBannerId(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-emerald-500 outline-none"
+                    placeholder="ca-app-pub-..."
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Interstitial Ad Unit ID</label>
+                  <input
+                    type="text"
+                    value={interstitialId}
+                    onChange={(e) => setInterstitialId(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-emerald-500 outline-none"
+                    placeholder="ca-app-pub-..."
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-1.5 md:col-span-2">
+                  <label className="block text-xs font-semibold text-[var(--foreground)]">Rewarded Ad Unit ID</label>
+                  <input
+                    type="text"
+                    value={rewardedId}
+                    onChange={(e) => setRewardedId(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-emerald-500 outline-none"
+                    placeholder="ca-app-pub-..."
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     </div>
   );
 }
-
