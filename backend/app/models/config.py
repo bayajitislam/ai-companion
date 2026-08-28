@@ -58,6 +58,9 @@ class AppConfig(Base):
     maintenance_mode: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    daily_streak_banner_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
     
     # Guest Experience & Interstitial Ad Remote Controls
     guest_experience_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

@@ -100,43 +100,6 @@ async def global_unhandled_exception_handler(request: Request, exc: Exception):
 from starlette.middleware.base import BaseHTTPMiddleware
 
 
-class UnifiedContentTypeMiddleware(BaseHTTPMiddleware):
-    """Middleware that transparently converts multipart/form-data and application/x-www-form-urlencoded request bodies to JSON for Pydantic endpoints."""
-    async def dispatch(self, request: Request, call_next):
-        content_type = request.headers.get("content-type", "")
-        # Exclude file upload routes (e.g. /uploads) so Starlette preserves raw UploadFile objects for FastAPI
-        if (
-            request.method in ("POST", "PUT", "PATCH")
-            and not request.url.path.startswith(f"{settings.API_V1_STR}/uploads")
-            and ("multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type)
-        ):
-            try:
-                form_data = await request.form()
-                json_data = {}
-                for key, value in form_data.items():
-                    if isinstance(value, str):
-                        val_str = value.strip()
-                        if val_str.lower() == "true":
-                            json_data[key] = True
-                        elif val_str.lower() == "false":
-                            json_data[key] = False
-                        elif val_str.isdigit():
-                            json_data[key] = int(val_str)
-                        else:
-                            json_data[key] = val_str
-                    else:
-                        json_data[key] = value
-
-                async def custom_json():
-                    return json_data
-
-                request.json = custom_json
-            except Exception as e:
-                logger.warning(f"UnifiedContentTypeMiddleware form parse exception: {e}")
-
-        return await call_next(request)
-
-
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Inject standard production HTTP security headers on all responses."""
     async def dispatch(self, request: Request, call_next):
@@ -170,7 +133,6 @@ class RequestBodyLimitMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestBodyLimitMiddleware)
-app.add_middleware(UnifiedContentTypeMiddleware)
 # Add IP Guard Security Middleware
 app.add_middleware(IPGuardMiddleware)
 
@@ -194,6 +156,7 @@ for origin in default_origins:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins if "*" not in cors_origins else ["*"],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.\d+\.\d+\.\d+|.*\.lotsofnetwork\.com)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"],
     allow_headers=["*"],
@@ -202,70 +165,6 @@ app.add_middleware(
 
 
 app.include_router(api_router, prefix=settings.API_V1_STR)
-
-
-def custom_openapi():
-    """Globally expand OpenAPI schema so all request body endpoints support JSON, Form, and Multipart options in Swagger UI with interactive input fields."""
-    if app.openapi_schema:
-        return app.openapi_schema
-
-    from fastapi.openapi.utils import get_openapi
-    openapi_schema = get_openapi(
-        title=settings.PROJECT_NAME,
-        version="1.0.0",
-        description=f"API documentation for {settings.PROJECT_NAME}",
-        routes=app.routes,
-    )
-
-    components = openapi_schema.get("components", {})
-    schemas = components.get("schemas", {})
-
-    def inline_form_schema(schema_obj):
-        if not isinstance(schema_obj, dict):
-            return schema_obj
-        target = schema_obj
-        if "schema" in schema_obj:
-            target = schema_obj["schema"]
-        
-        # Unwrap optional anyOf / oneOf schema references (e.g. Optional[GuestSessionCreate])
-        if "anyOf" in target or "oneOf" in target:
-            union_list = target.get("anyOf") or target.get("oneOf") or []
-            for item in union_list:
-                if isinstance(item, dict) and "$ref" in item:
-                    target = item
-                    break
-
-        if "$ref" in target:
-            model_name = target["$ref"].split("/")[-1]
-            target = schemas.get(model_name, target)
-        
-        return {
-            "schema": {
-                "type": "object",
-                "properties": target.get("properties", {}),
-                "required": target.get("required", []),
-            }
-        }
-
-    paths = openapi_schema.get("paths", {})
-    for path, methods in paths.items():
-        for method, operation in methods.items():
-            if isinstance(operation, dict) and "requestBody" in operation:
-                req_body = operation["requestBody"]
-                content = req_body.get("content", {})
-                if "application/json" in content:
-                    json_entry = content["application/json"]
-                    form_schema = inline_form_schema(json_entry)
-                    if "application/x-www-form-urlencoded" not in content:
-                        content["application/x-www-form-urlencoded"] = form_schema
-                    if "multipart/form-data" not in content:
-                        content["multipart/form-data"] = form_schema
-
-    app.openapi_schema = openapi_schema
-    return app.openapi_schema
-
-
-app.openapi = custom_openapi
 
 
 @app.api_route("/", methods=["GET", "HEAD"])

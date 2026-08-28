@@ -17,6 +17,7 @@ class AppConfigBase(BaseModel):
     vip_limits_enabled: bool = True
     vip_daily_ai_limit: int = 500
     maintenance_mode: bool = False
+    daily_streak_banner_enabled: bool = True
     ai_generation_enabled: bool = True
 
     # App Release Version Control (Soft & Hard Updates)
@@ -68,7 +69,15 @@ class AppConfigResponse(AppConfigBase):
 
 
 class AppConfigUpdate(BaseModel):
-    """Schema for partial administrative updates to application settings."""
+    """Schema for partial administrative updates to application operational settings.
+
+    SECURITY: Credential and secret fields (API keys, SMTP passwords, cloud secrets) are
+    intentionally excluded from this schema. Environment-level secrets must be managed
+    via server-side .env / deployment configuration and cannot be changed through the Admin API.
+    Extra fields are forbidden (HTTP 422) to prevent accidental credential submission.
+    """
+    model_config = ConfigDict(extra="forbid")
+
     admob_enabled: Optional[bool] = None
     ad_banner_unit_id: Optional[str] = None
     ad_interstitial_unit_id: Optional[str] = None
@@ -81,6 +90,7 @@ class AppConfigUpdate(BaseModel):
     vip_limits_enabled: Optional[bool] = None
     vip_daily_ai_limit: Optional[int] = Field(None, ge=0)
     maintenance_mode: Optional[bool] = None
+    daily_streak_banner_enabled: Optional[bool] = None
     ai_generation_enabled: Optional[bool] = None
     global_daily_ai_limit: Optional[int] = Field(None, ge=1)
 
@@ -89,22 +99,7 @@ class AppConfigUpdate(BaseModel):
     force_update_message: Optional[str] = None
     play_store_url: Optional[str] = None
 
-    gemini_api_key: Optional[str] = None
-    openai_api_key: Optional[str] = None
-    deepseek_api_key: Optional[str] = None
-    openrouter_api_key: Optional[str] = None
-
-    cloudinary_cloud_name: Optional[str] = None
-    cloudinary_api_key: Optional[str] = None
-    cloudinary_api_secret: Optional[str] = None
-
     google_client_id: Optional[str] = None
-
-    smtp_host: Optional[str] = None
-    smtp_port: Optional[int] = None
-    smtp_user: Optional[str] = None
-    smtp_password: Optional[str] = None
-    smtp_from_email: Optional[str] = None
 
     free_user_provider: Optional[str] = None
     free_user_model: Optional[str] = None

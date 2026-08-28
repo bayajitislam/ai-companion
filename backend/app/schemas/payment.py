@@ -12,7 +12,7 @@ class RevenueCatEvent(BaseModel):
     original_transaction_id: Optional[str] = None
     expiration_at_ms: Optional[int] = None
     purchased_at_ms: Optional[int] = None
-    environment: Optional[str] = "PRODUCTION"
+    environment: Optional[str] = None
     price: Optional[float] = None
     price_in_purchased_currency: Optional[float] = None
     currency: Optional[str] = None

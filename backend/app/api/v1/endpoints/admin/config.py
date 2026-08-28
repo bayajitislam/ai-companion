@@ -173,6 +173,7 @@ async def update_app_config(
         "vip_limits_enabled",
         "vip_daily_ai_limit",
         "maintenance_mode",
+        "daily_streak_banner_enabled",
         "ai_generation_enabled",
         "global_daily_ai_limit",
         "min_supported_version",

@@ -48,6 +48,7 @@ def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
         vip_limits_enabled=config.vip_limits_enabled,
         vip_daily_ai_limit=config.vip_daily_ai_limit,
         maintenance_mode=config.maintenance_mode,
+        daily_streak_banner_enabled=config.daily_streak_banner_enabled,
         ai_generation_enabled=config.ai_generation_enabled,
         global_daily_ai_limit=config.global_daily_ai_limit,
         # Provider API keys — mask via settings (never raw)

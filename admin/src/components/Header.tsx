@@ -88,17 +88,17 @@ export default function Header({ onMobileMenuOpen }: HeaderProps) {
       </div>
 
       {/* Right: status pills + theme toggle */}
-      <div className="flex items-center gap-2">
-        <div className="hidden md:flex items-center gap-1.5 text-zinc-400 text-xs bg-zinc-900/60 px-3 py-1.5 rounded-lg border border-[var(--border)]">
-          <Cpu className="w-3.5 h-3.5 text-indigo-400" />
+      <div className="flex items-center gap-2.5">
+        <div className="hidden md:flex items-center gap-1.5 text-[var(--muted)] text-xs bg-[var(--surface-input)] px-3 py-1.5 rounded-lg border border-[var(--border)]">
+          <Cpu className="w-3.5 h-3.5 text-indigo-500" />
           <span>AI Gateway Active</span>
         </div>
 
         <ThemeToggle />
 
-        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900/60 border border-[var(--border)] text-zinc-300 text-xs font-medium">
-          <ShieldCheck className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
-          <span className="hidden sm:inline">Superuser</span>
+        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--surface-input)] border border-[var(--border)] text-[var(--foreground)] text-xs font-medium">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+          <span className="hidden sm:inline">Admin Superuser</span>
         </div>
       </div>
     </header>

@@ -44,6 +44,40 @@ async def get_current_user_profile(
 
     # 1. Registered Authenticated User Flow
     if current_user:
+        # Update and evaluate daily login streak & 7-day milestone rewards
+        today_date = now_utc.date()
+        if current_user.last_active_date is None:
+            current_user.current_streak_days = 1
+            current_user.last_active_date = today_date
+            await db.commit()
+        elif current_user.last_active_date == today_date - timedelta(days=1):
+            current_user.current_streak_days += 1
+            current_user.last_active_date = today_date
+            if current_user.current_streak_days % 7 == 0:
+                # 7-Day Streak Milestone Reward: Grant +10 Bonus Messages
+                from app.models.daily_bonus import UserDailyBonus
+                bonus_record = await db.execute(
+                    select(UserDailyBonus).where(
+                        UserDailyBonus.user_id == current_user.id,
+                        UserDailyBonus.bonus_date == today_date,
+                    )
+                )
+                existing_bonus = bonus_record.scalar_one_or_none()
+                if existing_bonus:
+                    existing_bonus.bonus_messages += 10
+                else:
+                    new_bonus = UserDailyBonus(
+                        user_id=current_user.id,
+                        bonus_date=today_date,
+                        bonus_messages=10,
+                    )
+                    db.add(new_bonus)
+            await db.commit()
+        elif current_user.last_active_date < today_date - timedelta(days=1):
+            current_user.current_streak_days = 1
+            current_user.last_active_date = today_date
+            await db.commit()
+
         quota_info = await get_user_daily_quota_status(db, current_user, config)
 
         # Compute today's estimated AI cost in USD incurred by this user
@@ -75,21 +109,6 @@ async def get_current_user_profile(
             )
         )
         total_messages_sent = total_msg_res.scalar_one()
-
-        # Update and evaluate daily login streak
-        today_date = now_utc.date()
-        if current_user.last_active_date is None:
-            current_user.current_streak_days = 1
-            current_user.last_active_date = today_date
-            await db.commit()
-        elif current_user.last_active_date == today_date - timedelta(days=1):
-            current_user.current_streak_days += 1
-            current_user.last_active_date = today_date
-            await db.commit()
-        elif current_user.last_active_date < today_date - timedelta(days=1):
-            current_user.current_streak_days = 1
-            current_user.last_active_date = today_date
-            await db.commit()
 
         # Check if user converted from a guest session
         is_converted = current_user.signup_guest_session_id is not None

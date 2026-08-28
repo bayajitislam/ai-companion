@@ -1,5 +1,7 @@
 import pytest
 from httpx import AsyncClient
+from app.core.security import create_access_token
+from app.models.user import User
 
 
 @pytest.mark.asyncio
@@ -144,3 +146,41 @@ async def test_system_config_caching_and_invalidation(db_session):
     # Next call fetches fresh from DB
     c3 = await get_system_config(db_session)
     assert c3 is not None
+
+
+@pytest.mark.asyncio
+async def test_admin_toggle_daily_streak_banner_persists(client: AsyncClient, db_session):
+    """Verify admin can turn off daily_streak_banner_enabled, and GET returns False."""
+    admin = User(
+        email="streak_config_admin@example.com",
+        hashed_password="pw",
+        is_active=True,
+        is_verified=True,
+        is_superuser=True,
+    )
+    db_session.add(admin)
+    await db_session.commit()
+    await db_session.refresh(admin)
+
+    token = create_access_token(subject=admin.id)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Turn OFF daily streak banner
+    put_res = await client.put(
+        "/api/v1/admin/config",
+        json={"daily_streak_banner_enabled": False},
+        headers=headers,
+    )
+    assert put_res.status_code == 200
+    data = put_res.json()
+    assert data["daily_streak_banner_enabled"] is False
+
+    # 2. GET /admin/config verifies it stays False
+    get_res = await client.get("/api/v1/admin/config", headers=headers)
+    assert get_res.status_code == 200
+    assert get_res.json()["daily_streak_banner_enabled"] is False
+
+    # 3. GET /config (public) also returns False
+    pub_res = await client.get("/api/v1/config")
+    assert pub_res.status_code == 200
+    assert pub_res.json()["daily_streak_banner_enabled"] is False

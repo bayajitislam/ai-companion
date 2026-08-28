@@ -48,6 +48,7 @@ export default function ConfigPage() {
   const [vipLimitsEnabled, setVipLimitsEnabled] = useState(false);
   const [vipDailyLimit, setVipDailyLimit] = useState(1000);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [dailyStreakBannerEnabled, setDailyStreakBannerEnabled] = useState(true);
 
   // AI Emergency Circuit Breaker Controls
   const [aiGenerationEnabled, setAiGenerationEnabled] = useState(true);
@@ -78,6 +79,7 @@ export default function ConfigPage() {
     if (data.vip_limits_enabled !== undefined) setVipLimitsEnabled(data.vip_limits_enabled ?? false);
     if (data.vip_daily_ai_limit !== undefined) setVipDailyLimit(data.vip_daily_ai_limit ?? 1000);
     if (data.maintenance_mode !== undefined) setMaintenanceMode(data.maintenance_mode);
+    if (data.daily_streak_banner_enabled !== undefined) setDailyStreakBannerEnabled(data.daily_streak_banner_enabled ?? true);
 
     if (data.ai_generation_enabled !== undefined) setAiGenerationEnabled(data.ai_generation_enabled ?? true);
     if (data.global_daily_ai_limit !== undefined) setGlobalDailyLimit(data.global_daily_ai_limit ?? 10000);
@@ -471,6 +473,7 @@ export default function ConfigPage() {
                     rewarded_ads_enabled: rewardedAdsEnabled,
                     vip_limits_enabled: vipLimitsEnabled,
                     vip_daily_ai_limit: Number(vipDailyLimit),
+                    daily_streak_banner_enabled: dailyStreakBannerEnabled,
                   },
                   "System Protection"
                 )
@@ -517,6 +520,26 @@ export default function ConfigPage() {
                 <span className="text-xs text-zinc-400">Puts app into maintenance state with friendly user prompt.</span>
               </div>
               <Switch checked={maintenanceMode} onChange={setMaintenanceMode} />
+            </div>
+
+            {/* Daily Streak Banner Master Toggle */}
+            <div className="flex items-center justify-between p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
+              <div>
+                <span className="font-bold text-white block flex items-center gap-2 font-mono text-sm">
+                  <span>Daily Streak Banner & Milestone Bonuses</span>
+                  {dailyStreakBannerEnabled ? (
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                      [SHOWN]
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-zinc-500/20 text-zinc-400 border border-zinc-500/30">
+                      [HIDDEN]
+                    </span>
+                  )}
+                </span>
+                <span className="text-xs text-zinc-400">Controls whether the login streak retention banner appears on the user's home screen.</span>
+              </div>
+              <Switch checked={dailyStreakBannerEnabled} onChange={setDailyStreakBannerEnabled} />
             </div>
 
             {/* Rewarded Ads Master Toggle */}

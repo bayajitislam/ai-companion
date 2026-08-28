@@ -1,10 +1,11 @@
 import json
 import logging
+import time as _time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -55,28 +56,22 @@ async def get_ws_auth_context(token: Optional[str], db: AsyncSession) -> Optiona
 async def websocket_chat_endpoint(
     websocket: WebSocket,
     conversation_id: uuid.UUID,
-    token: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
     """Bidirectional WebSocket route for real-time companion chat & streaming AI responses.
     
-    Supports secure in-band authentication frame ({"type": "auth", "token": "<jwt>"})
-    as well as query param token fallback for backward compatibility.
+    Authentication is done via in-band auth frame only:
+    Client must send {"type": "auth", "token": "<jwt>"} as the first message after connecting.
     """
     await websocket.accept()
 
     auth_context: Optional[AuthContext] = None
 
-    # 1. Backward compatibility: If token was provided in Query parameter, validate immediately
-    if token:
-        auth_context = await get_ws_auth_context(token, db)
-        if not auth_context:
-            await websocket.send_json({"type": "error", "message": "Authentication failed"})
-            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-            return
-
     from app.services.conversation_generation_service import ConversationGenerationService
     config = await get_system_config(db)
+
+    MINIMUM_MESSAGE_GAP_SECONDS = 2.0
+    last_message_at: float = 0.0
 
     try:
         while True:
@@ -111,6 +106,18 @@ async def websocket_chat_endpoint(
             user_text = payload.get("content", "").strip()
             if not user_text:
                 continue
+
+            # Cooldown enforcement — prevent message spam over WebSocket
+            now = _time.monotonic()
+            elapsed = now - last_message_at
+            if elapsed < MINIMUM_MESSAGE_GAP_SECONDS:
+                wait_remaining = round(MINIMUM_MESSAGE_GAP_SECONDS - elapsed, 1)
+                await websocket.send_json({
+                    "type": "error",
+                    "message": f"Please wait {wait_remaining}s before sending another message."
+                })
+                continue
+            last_message_at = now
 
             idempotency_key = payload.get("idempotency_key")
             usage_out: Dict[str, Any] = {}

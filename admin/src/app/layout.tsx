@@ -15,8 +15,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className="antialiased bg-[#09090B] text-zinc-100 min-h-screen relative font-sans selection:bg-cyan-500/30 selection:text-cyan-200">
-        <CyberBackground />
+      <body className="antialiased bg-[var(--background)] text-[var(--foreground)] min-h-screen relative font-sans selection:bg-indigo-500/20 selection:text-indigo-600 dark:selection:text-indigo-300">
         <AuthGuard>
           {children}
         </AuthGuard>

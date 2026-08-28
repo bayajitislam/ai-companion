@@ -180,7 +180,6 @@ async def test_websocket_in_band_auth_and_messaging(db_session):
         await websocket_chat_endpoint(
             websocket=mock_ws,  # type: ignore
             conversation_id=conv.id,
-            token=None,
             db=db_session,
         )
 
@@ -216,7 +215,6 @@ async def test_websocket_unauthenticated_rejected(db_session):
     await websocket_chat_endpoint(
         websocket=mock_ws,  # type: ignore
         conversation_id=conv.id,
-        token=None,
         db=db_session,
     )
 
@@ -226,3 +224,54 @@ async def test_websocket_unauthenticated_rejected(db_session):
     assert mock_ws.sent[0]["message"] == "Authentication required"
     assert mock_ws.closed is True
     assert mock_ws.close_code == 1008
+
+
+@pytest.mark.asyncio
+async def test_websocket_message_rate_limiting_cooldown(db_session):
+    """Verify WebSocket enforces a 2.0s cooldown between successive user messages."""
+    user = User(
+        email="cooldown_ws@example.com",
+        hashed_password="pw",
+        is_active=True,
+        is_verified=True,
+        is_premium=True,
+    )
+    char = Character(name="CooldownChar", title="Char", system_prompt="Prompt", is_public=False)
+    db_session.add_all([user, char])
+    await db_session.commit()
+    await db_session.refresh(user)
+    await db_session.refresh(char)
+
+    conv = Conversation(user_id=user.id, character_id=char.id)
+    db_session.add(conv)
+    await db_session.commit()
+    await db_session.refresh(conv)
+
+    token = create_access_token(subject=user.id)
+
+    mock_ws = MockWebSocket([
+        json.dumps({"type": "auth", "token": token}),
+        json.dumps({"content": "First message"}),
+        json.dumps({"content": "Immediate second message (spam)"}),
+    ])
+
+    async def mock_stream(*args, **kwargs):
+        if "usage_out" in kwargs and isinstance(kwargs["usage_out"], dict):
+            kwargs["usage_out"].update({
+                "status": "success",
+                "tokens_used": 10,
+            })
+        yield "Response"
+
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response_stream", side_effect=mock_stream):
+        await websocket_chat_endpoint(
+            websocket=mock_ws,  # type: ignore
+            conversation_id=conv.id,
+            db=db_session,
+        )
+
+    assert mock_ws.accepted is True
+    # Find cooldown error message
+    error_frames = [f for f in mock_ws.sent if f.get("type") == "error"]
+    assert len(error_frames) >= 1
+    assert "Please wait" in error_frames[0]["message"]

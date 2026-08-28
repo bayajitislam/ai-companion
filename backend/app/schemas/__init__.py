@@ -36,4 +36,23 @@ from app.schemas.report import (  # noqa
 )
 from app.schemas.analytics import (  # noqa
     AnalyticsResponse,
+    AdminAIAnalyticsResponse,
+    AdminGuestFunnelResponse,
+    AdminCharacterAnalyticsResponse,
+    CharacterDistributionPoint,
+)
+from app.schemas.ad_telemetry import (  # noqa
+    AdTelemetryEventCreate,
+    AdTelemetryBatchCreate,
+    AdminAdSummaryResponse,
+    AdminAdTrendsResponse,
+    AdminAdCountryResponse,
+    AdminAdBreakdownResponse,
+)
+from app.schemas.admin_dashboard import (  # noqa
+    AdminDashboardResponse,
+    DashboardKPIItem,
+    DashboardKPISummary,
+    DashboardChartPoint,
+    DashboardCharts,
 )

@@ -10,6 +10,7 @@ from app.models.banned_ip import BannedIP  # noqa
 from app.models.system_error_log import SystemErrorLog  # noqa
 from app.models.guest import GuestSession, AnalyticsEvent  # noqa
 from app.models.payment import PaymentTransaction  # noqa
+from app.models.ad_telemetry import AdTelemetryEvent  # noqa
 from app.models.deleted_user_email import DeletedUserEmail  # noqa
 from app.models.notification import NotificationCampaign  # noqa
 

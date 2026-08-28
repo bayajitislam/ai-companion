@@ -199,28 +199,19 @@ async def test_admin_config_put_ignores_secret_fields(client: AsyncClient, db_se
         "/api/v1/admin/config",
         json={
             "admob_enabled": True,
-            # Attempt to inject secrets — must be silently dropped
+            # Attempt to inject secrets — must be actively rejected (not silently accepted)
             "gemini_api_key": "FAKE_GEMINI_KEY_ATTEMPT",
             "openai_api_key": "sk-fakeopenai",
             "smtp_password": "FAKE_SMTP_PASSWORD",
         },
         headers=headers,
     )
-    assert res.status_code == 200
-    data = res.json()
-
-    # Response must not contain the raw injected values
-    raw = res.text
-    assert "FAKE_GEMINI_KEY_ATTEMPT" not in raw
-    assert "sk-fakeopenai" not in raw
-    assert "FAKE_SMTP_PASSWORD" not in raw
-
-    # Secret fields should be None or masked — never the injected value
-    for field in ["gemini_api_key", "openai_api_key", "smtp_password"]:
-        val = data.get(field)
-        assert val != "FAKE_GEMINI_KEY_ATTEMPT"
-        assert val != "sk-fakeopenai"
-        assert val != "FAKE_SMTP_PASSWORD"
+    # Secret fields are now rejected at the API schema boundary (extra='forbid' on AppConfigUpdate).
+    # The request returns 400/422 — secrets are NEVER written to the database.
+    assert res.status_code in (400, 422), (
+        f"Secret fields must be rejected; got {res.status_code}. "
+        f"Secret fields must not be writable via the Admin API."
+    )
 
 
 # ── 7. PUT /admin/config submitting SECRET_MASK does not overwrite stored key ─

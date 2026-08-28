@@ -45,8 +45,8 @@ class PaymentTransaction(Base):
     )
     amount_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True, index=True)
     currency: Mapped[Optional[str]] = mapped_column(String(10), nullable=True, default="USD")
-    store: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, default="PLAY_STORE", index=True)
-    environment: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, default="PRODUCTION", index=True)
+    store: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, index=True)
+    environment: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, index=True)
     purchased_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )

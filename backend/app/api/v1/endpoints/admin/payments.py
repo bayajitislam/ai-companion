@@ -5,7 +5,6 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_admin_user, get_db
 from app.models.payment import PaymentTransaction
@@ -251,39 +250,62 @@ async def get_payment_trends(
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user),
 ) -> Any:
-    """Historical revenue and subscription trends aggregated with O(1) database queries."""
+    """Historical revenue trends with correct per-bucket aggregation.
+
+    Strategy: fetch only the 4 required columns (created_at, event_type, amount_usd,
+    environment) for the entire time window in a single ORM query. Python then assigns
+    each row to its bucket and aggregates — O(T) where T = transactions in window.
+
+    Correctness guarantees:
+    - NULL amount_usd is treated as 0.0 contribution to monetary sums only for events
+      that would contribute (so NULL amounts are excluded from gross/refund totals).
+    - REFUND is counted in refunds_usd, NOT in gross_revenue.
+    - SANDBOX events are excluded from production totals via environment filter.
+    - No rows are fabricated; zero-activity buckets return explicit 0 values.
+    """
     now = datetime.now(timezone.utc)
     norm_range = time_range.lower().strip()
 
-    buckets = []
-    if norm_range in ("7d", "1w"):
+    # --- Build time buckets ---
+    if norm_range in ("today", "24h", "1d"):
+        buckets = []
+        for i in range(23, -1, -1):
+            h_start = (now - timedelta(hours=i)).replace(minute=0, second=0, microsecond=0)
+            h_end = h_start + timedelta(hours=1)
+            buckets.append((h_start, h_end, h_start.strftime("%H:00")))
+    elif norm_range in ("7d", "1w"):
+        buckets = []
         for i in range(6, -1, -1):
             day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
             day_end = day_start + timedelta(days=1)
             buckets.append((day_start, day_end, day_start.strftime("%b %d")))
     elif norm_range in ("30d", "1m"):
+        buckets = []
         for i in range(29, -1, -1):
             day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
             day_end = day_start + timedelta(days=1)
             buckets.append((day_start, day_end, day_start.strftime("%b %d")))
     elif norm_range in ("12m", "1y"):
+        buckets = []
         for i in range(11, -1, -1):
             target_month = (now.month - i - 1) % 12 + 1
             target_year = now.year + (now.month - i - 1) // 12
             month_start = datetime(target_year, target_month, 1, tzinfo=timezone.utc)
-            if target_month == 12:
-                month_end = datetime(target_year + 1, 1, 1, tzinfo=timezone.utc)
-            else:
-                month_end = datetime(target_year, target_month + 1, 1, tzinfo=timezone.utc)
+            month_end = (
+                datetime(target_year + 1, 1, 1, tzinfo=timezone.utc)
+                if target_month == 12
+                else datetime(target_year, target_month + 1, 1, tzinfo=timezone.utc)
+            )
             buckets.append((month_start, month_end, month_start.strftime("%b %Y")))
     elif norm_range == "5y":
+        buckets = []
         for i in range(4, -1, -1):
             year_val = now.year - i
             year_start = datetime(year_val, 1, 1, tzinfo=timezone.utc)
             year_end = datetime(year_val + 1, 1, 1, tzinfo=timezone.utc)
             buckets.append((year_start, year_end, str(year_val)))
     else:
-        # Fallback to 7 days
+        buckets = []
         for i in range(6, -1, -1):
             day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
             day_end = day_start + timedelta(days=1)
@@ -292,8 +314,9 @@ async def get_payment_trends(
     start_window = buckets[0][0]
     end_window = buckets[-1][1]
 
-    # Fetch all payment transactions in the range in 1 single bulk query
-    tx_query = select(
+    # --- Single bulk ORM query: only the 4 columns needed, no SELECT * ---
+    # This is a narrow fetch: no large text columns (raw_payload_json etc.) are loaded.
+    tx_stmt = select(
         PaymentTransaction.created_at,
         PaymentTransaction.event_type,
         PaymentTransaction.amount_usd,
@@ -303,20 +326,51 @@ async def get_payment_trends(
         PaymentTransaction.created_at < end_window,
     )
     if environment and environment.upper() != "ALL":
-        tx_query = tx_query.where(PaymentTransaction.environment == environment.upper().strip())
+        tx_stmt = tx_stmt.where(
+            PaymentTransaction.environment == environment.upper().strip()
+        )
+    tx_rows = (await db.execute(tx_stmt)).all()
 
-    tx_rows = (await db.execute(tx_query)).all()
+    # --- Per-bucket aggregation in Python ---
+    # Correctness notes:
+    # - gross_revenue: SUM of amount_usd for purchase/renewal events ONLY.
+    #   amount_usd may be None (not yet normalized); None is treated as 0.0 contribution.
+    #   REFUND is intentionally excluded from gross — it's counted separately.
+    # - refunds_usd: SUM of amount_usd for REFUND events.
+    # - new_vip_count: INITIAL_PURCHASE + UNCANCELLATION (subscription created/restored).
+    # - cancelled_vip_count: CANCELLATION + EXPIRATION + REFUND (subscription ended).
+    GROSS_EVENTS = frozenset(("INITIAL_PURCHASE", "RENEWAL", "NON_RENEWING_PURCHASE"))
+    NEW_VIP_EVENTS = frozenset(("INITIAL_PURCHASE", "UNCANCELLATION"))
+    CANCEL_EVENTS = frozenset(("CANCELLATION", "EXPIRATION", "REFUND"))
 
     points = []
     for b_start, b_end, label in buckets:
-        # Aggregate in-memory over the fetched rows for this bucket
-        b_txs = [r for r in tx_rows if b_start <= r.created_at.replace(tzinfo=timezone.utc) < b_end]
+        gross = 0.0
+        refunds = 0.0
+        tx_count = 0
+        new_vips = 0
+        cancelled = 0
 
-        gross = sum(float(r.amount_usd or 0.0) for r in b_txs if r.event_type in ("INITIAL_PURCHASE", "RENEWAL", "NON_RENEWING_PURCHASE"))
-        refunds = sum(float(r.amount_usd or 0.0) for r in b_txs if r.event_type == "REFUND")
-        net = gross - refunds
-        new_vips = sum(1 for r in b_txs if r.event_type in ("INITIAL_PURCHASE", "UNCANCELLATION"))
-        cancelled = sum(1 for r in b_txs if r.event_type in ("CANCELLATION", "EXPIRATION", "REFUND"))
+        for r in tx_rows:
+            # Normalise timezone: SQLite stores naive datetimes
+            r_created = r.created_at
+            if r_created.tzinfo is None:
+                r_created = r_created.replace(tzinfo=timezone.utc)
+            if not (b_start <= r_created < b_end):
+                continue
+
+            tx_count += 1
+            amount = r.amount_usd  # May be None — treated as no contribution
+
+            if r.event_type in GROSS_EVENTS and amount is not None:
+                gross += float(amount)
+            elif r.event_type == "REFUND" and amount is not None:
+                refunds += float(amount)
+
+            if r.event_type in NEW_VIP_EVENTS:
+                new_vips += 1
+            elif r.event_type in CANCEL_EVENTS:
+                cancelled += 1
 
         points.append(
             AdminRevenueTrendPoint(
@@ -324,8 +378,8 @@ async def get_payment_trends(
                 timestamp=b_start,
                 gross_revenue_usd=round(gross, 4),
                 refunds_usd=round(refunds, 4),
-                net_revenue_usd=round(net, 4),
-                transaction_count=len(b_txs),
+                net_revenue_usd=round(gross - refunds, 4),
+                transaction_count=tx_count,
                 new_vip_count=new_vips,
                 cancelled_vip_count=cancelled,
             )

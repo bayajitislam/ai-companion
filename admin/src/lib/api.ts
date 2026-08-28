@@ -4,8 +4,17 @@ export function getApiBaseUrl(): string {
   if (typeof window !== "undefined") {
     // 1. Check if explicitly set in localStorage override
     const override = localStorage.getItem("api_base_url");
-
     if (override && override.trim()) return override.trim();
+
+    const host = window.location.hostname;
+    // If deployed on custom domain (e.g. admin.lashara.lotsofnetwork.com)
+    if (host.startsWith("admin.")) {
+      return `${window.location.protocol}//${host.replace(/^admin\./, "api.")}/api/v1`;
+    }
+    // If accessed via LAN IP (e.g. 192.168.0.160:3000)
+    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+      return `${window.location.protocol}//${host}:8000/api/v1`;
+    }
   }
 
   const envUrl = (
@@ -13,22 +22,6 @@ export function getApiBaseUrl(): string {
     process.env.NEXT_PUBLIC_API_URL ||
     ""
   ).trim();
-
-  if (envUrl && !envUrl.includes("localhost:8000")) {
-    return envUrl;
-  }
-
-  // If in browser and domain is NOT localhost, infer API domain or use envUrl
-  if (typeof window !== "undefined") {
-    const host = window.location.hostname;
-    if (host !== "localhost" && host !== "127.0.0.1") {
-      // If deployed on custom domain (e.g. admin.lashara.lotsofnetwork.com)
-      if (host.startsWith("admin.")) {
-        return `${window.location.protocol}//${host.replace(/^admin\./, "api.")}/api/v1`;
-      }
-      if (envUrl) return envUrl;
-    }
-  }
 
   return envUrl || "http://localhost:8000/api/v1";
 }
@@ -77,6 +70,7 @@ export interface AppConfig {
   vip_limits_enabled?: boolean;
   vip_daily_ai_limit?: number;
   maintenance_mode: boolean;
+  daily_streak_banner_enabled?: boolean;
 
   // AI Emergency Controls
   ai_generation_enabled?: boolean;
@@ -317,6 +311,350 @@ export interface NotificationAnalyticsResponse {
   firebase_configured: boolean;
   campaigns: NotificationCampaign[];
 }
+
+export interface DashboardKPIItem {
+  key: string;
+  label: string;
+  current_value: number;
+  previous_value: number;
+  change_pct: number;
+  trend_direction: "up" | "down" | "flat";
+  formatted_value: string;
+  formatted_change: string;
+  unit?: string | null;
+}
+
+export interface DashboardKPISummary {
+  total_users: DashboardKPIItem;
+  active_users: DashboardKPIItem;
+  new_users: DashboardKPIItem;
+  vip_users: DashboardKPIItem;
+  revenue: DashboardKPIItem;
+  ai_cost: DashboardKPIItem;
+  ai_generations: DashboardKPIItem;
+  guest_conversion: DashboardKPIItem;
+  pending_reports: DashboardKPIItem;
+  system_errors: DashboardKPIItem;
+}
+
+export interface DashboardChartPoint {
+  date_label: string;
+  timestamp: string;
+  new_users: number;
+  total_users: number;
+  active_vip_count: number;
+  new_vips: number;
+  gross_revenue_usd: number;
+  refund_usd: number;
+  net_revenue_usd: number;
+  ai_cost_usd: number;
+  ai_generations: number;
+  guest_sessions: number;
+  guest_signups: number;
+  guest_conversion_rate_pct: number;
+}
+
+export interface DashboardCharts {
+  user_growth: DashboardChartPoint[];
+  vip_growth: DashboardChartPoint[];
+  revenue: DashboardChartPoint[];
+  ai_cost: DashboardChartPoint[];
+  ai_generations: DashboardChartPoint[];
+  guest_conversion: DashboardChartPoint[];
+  timeline: DashboardChartPoint[];
+}
+
+export interface AdminDashboardResponse {
+  period: "7d" | "30d" | "12m" | "5y" | string;
+  generated_at: string;
+  kpis: DashboardKPISummary;
+  charts: DashboardCharts;
+}
+
+export interface AIProviderBreakdownItem {
+  provider: string;
+  generations: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  percentage: number;
+}
+
+export interface AIModelBreakdownItem {
+  model_name: string;
+  provider?: string;
+  generations: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  percentage: number;
+}
+
+export interface AITierBreakdownItem {
+  tier: string;
+  generations: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  avg_cost_per_generation_usd: number;
+}
+
+export interface AITopUserItem {
+  user_id: string;
+  email?: string;
+  full_name?: string;
+  is_premium: boolean;
+  generations: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  avg_cost_per_generation_usd: number;
+}
+
+export interface AITrendPoint {
+  date_label: string;
+  timestamp: string;
+  generations: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  failed_generations: number;
+}
+
+export interface AdminAIAnalyticsResponse {
+  range: string;
+  total_generations: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  avg_cost_per_generation_usd: number;
+  failed_generations_count: number;
+  provider_breakdown: AIProviderBreakdownItem[];
+  model_breakdown: AIModelBreakdownItem[];
+  tier_breakdown: AITierBreakdownItem[];
+  top_users: AITopUserItem[];
+  trends: AITrendPoint[];
+}
+
+export interface GuestFunnelStageItem {
+  stage_key: string;
+  stage_name: string;
+  count: number;
+  conversion_from_previous_pct: number;
+  conversion_from_start_pct: number;
+  drop_off_count: number;
+}
+
+export interface GuestFunnelTrendPoint {
+  date_label: string;
+  timestamp: string;
+  sessions_created: number;
+  chats_started: number;
+  gates_shown: number;
+  signups: number;
+  vip_conversions: number;
+  conversion_rate_pct: number;
+}
+
+export interface AdminGuestFunnelResponse {
+  range: string;
+  total_guest_sessions: number;
+  total_chats_started: number;
+  total_gates_shown: number;
+  total_signups: number;
+  total_active_users: number;
+  total_vip_conversions: number;
+  overall_conversion_rate_pct: number;
+  stages: GuestFunnelStageItem[];
+  trends: GuestFunnelTrendPoint[];
+}
+
+export interface CharacterAnalyticsItem {
+  character_id: string;
+  name: string;
+  avatar_url?: string | null;
+  category: string;
+  is_featured: boolean;
+  is_active: boolean;
+  conversations_count: number;
+  messages_count: number;
+  registered_messages: number;
+  guest_messages: number;
+  unique_users: number;
+  favorites_count: number;
+  popularity_rank: number;
+  popularity_score: number;
+}
+
+export interface AdminCharacterAnalyticsResponse {
+  total_characters: number;
+  total_messages: number;
+  total_conversations: number;
+  total_favorites: number;
+  characters: CharacterAnalyticsItem[];
+}
+
+export const analyticsApi = {
+  getSystemAnalytics: () =>
+    api.get<AnalyticsData & { dau: number; wau: number; mau: number }>("/admin/analytics"),
+  getTrends: (range: string = "7d") =>
+    api.get<AnalyticsTrendsResponse>(`/admin/analytics/trends?range=${range}`),
+  getPaymentTrends: (range: string = "7d", environment: string = "ALL") =>
+    api.get<{ range: string; points: Array<any> }>(`/admin/payments/trends?range=${range}&environment=${environment}`),
+  getSubscriptionTrends: (range: string = "7d", environment: string = "ALL") =>
+    api.get<{ range: string; points: Array<any> }>(`/admin/subscriptions/trends?range=${range}&environment=${environment}`),
+};
+
+export const dashboardApi = {
+  getDashboard: (period: string = "7d") =>
+    api.get<AdminDashboardResponse>(`/admin/dashboard?period=${period}`),
+  getAIAnalytics: (range: string = "7d") =>
+    api.get<AdminAIAnalyticsResponse>(`/admin/analytics/ai?range=${range}`),
+  getGuestFunnel: (range: string = "7d") =>
+    api.get<AdminGuestFunnelResponse>(`/admin/analytics/guest-funnel?range=${range}`),
+  getCharacterAnalytics: (params: Record<string, any> = {}) =>
+    api.get<AdminCharacterAnalyticsResponse>("/admin/analytics/characters", { params }),
+  getCharacterDistribution: () =>
+    api.get<CharacterDistributionPoint[]>("/admin/analytics/character-distribution"),
+};
+
+export interface AdminPaymentTransaction {
+  id: string;
+  user_id: string;
+  user_email?: string | null;
+  transaction_id: string;
+  original_transaction_id?: string | null;
+  product_id: string;
+  store: string;
+  environment: string;
+  amount_usd?: number | null;
+  currency: string;
+  status: string;
+  event_type: string;
+  purchased_at?: string | null;
+  expires_at?: string | null;
+  created_at: string;
+}
+
+export interface AdminPaymentListResponse {
+  total: number;
+  page: number;
+  limit: number;
+  gross_revenue_usd: number;
+  refund_volume_usd: number;
+  net_revenue_usd: number;
+  items: AdminPaymentTransaction[];
+}
+
+export interface AdminPaymentSummaryResponse {
+  gross_revenue_usd: number;
+  refunds_usd: number;
+  net_revenue_usd: number;
+  total_transactions: number;
+  successful_transactions: number;
+  refund_count: number;
+  active_vip_count: number;
+  monthly_subscriptions_count: number;
+  yearly_subscriptions_count: number;
+  records_with_amount_count: number;
+  records_missing_amount_count: number;
+}
+
+export interface AdminSubscriptionItem {
+  id: string;
+  user_id: string;
+  user_email?: string | null;
+  product_id: string;
+  plan_type: string;
+  store: string;
+  environment: string;
+  status: "ACTIVE" | "CANCELLED" | "EXPIRED" | string;
+  purchased_at?: string | null;
+  expires_at?: string | null;
+  auto_renew: boolean;
+  latest_transaction_id?: string | null;
+}
+
+export interface AdminSubscriptionListResponse {
+  total: number;
+  page: number;
+  limit: number;
+  items: AdminSubscriptionItem[];
+}
+
+export interface AdminSubscriptionSummaryResponse {
+  active_vip_count: number;
+  monthly_subscriptions_count: number;
+  yearly_subscriptions_count: number;
+  new_vip_today: number;
+  new_vip_7d: number;
+  new_vip_30d: number;
+  vip_growth_rate_pct: number;
+}
+
+export interface AdminUserListResponse {
+  total: number;
+  page: number;
+  limit: number;
+  items: AdminUser[];
+}
+
+export const paymentApi = {
+  list: (params: Record<string, any> = {}) =>
+    api.get<AdminPaymentListResponse>("/admin/payments", { params }),
+  getById: (id: string) =>
+    api.get<AdminPaymentTransaction>(`/admin/payments/${id}`),
+  getSummary: (environment: string = "ALL") =>
+    api.get<AdminPaymentSummaryResponse>(`/admin/payments/summary?environment=${environment}`),
+};
+
+export const subscriptionApi = {
+  list: (params: Record<string, any> = {}) =>
+    api.get<AdminSubscriptionListResponse>("/admin/subscriptions", { params }),
+  getById: (id: string) =>
+    api.get<AdminSubscriptionItem>(`/admin/subscriptions/${id}`),
+  getSummary: (environment: string = "ALL") =>
+    api.get<AdminSubscriptionSummaryResponse>(`/admin/subscriptions/summary?environment=${environment}`),
+};
+
+export const userApi = {
+  list: (params: Record<string, any> = {}) =>
+    api.get<AdminUserListResponse>("/admin/users", { params }),
+  getById: (id: string) =>
+    api.get<AdminUser>(`/admin/users/${id}`),
+  update: (id: string, payload: Partial<AdminUser>) =>
+    api.put<AdminUser>(`/admin/users/${id}`, payload),
+  delete: (id: string) =>
+    api.delete(`/admin/users/${id}`),
+  getPayments: (userId: string) =>
+    api.get<AdminPaymentListResponse>(`/admin/payments?user_id=${userId}`),
+};
+
+export const characterApi = {
+  list: (params: Record<string, any> = {}) =>
+    api.get<Character[]>("/admin/characters", { params }),
+  getById: (id: string) =>
+    api.get<Character>(`/admin/characters/${id}`),
+  create: (payload: Partial<Character>) =>
+    api.post<Character>("/admin/characters", payload),
+  update: (id: string, payload: Partial<Character>) =>
+    api.put<Character>(`/admin/characters/${id}`, payload),
+  delete: (id: string) =>
+    api.delete(`/admin/characters/${id}`),
+};
+
+export const reportApi = {
+  list: (params: Record<string, any> = {}) =>
+    api.get<Report[]>("/admin/reports", { params }),
+  update: (id: string, payload: { status: string; resolution_notes?: string }) =>
+    api.put<Report>(`/admin/reports/${id}`, payload),
+};
 
 export const notificationApi = {
   sendTest: (payload: { email: string; title: string; body: string; target_screen?: string }) =>
