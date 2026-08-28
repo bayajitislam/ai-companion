@@ -74,10 +74,17 @@ class ConversationGenerationService:
             .where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
         )
         conv = result.scalar_one_or_none()
-        if not conv or not conv.character:
+        if not conv:
             logger.warning(f"generation_failed generation_id={gen_id} reason=conversation_not_found")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
+            )
+        if not conv.character or not conv.character.is_active:
+            logger.warning(f"generation_failed generation_id={gen_id} reason=companion_deleted")
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE,
+                detail="This companion has been deleted and cannot receive new messages.",
+                headers={"X-Error-Code": "COMPANION_DELETED"},
             )
 
         # 2. Character Access Policy Enforcement
@@ -378,10 +385,17 @@ class ConversationGenerationService:
             .where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
         )
         conv = result.scalar_one_or_none()
-        if not conv or not conv.character:
+        if not conv:
             logger.warning(f"generation_failed_stream generation_id={gen_id} reason=conversation_not_found")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
+            )
+        if not conv.character or not conv.character.is_active:
+            logger.warning(f"generation_failed_stream generation_id={gen_id} reason=companion_deleted")
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE,
+                detail="This companion has been deleted and cannot receive new messages.",
+                headers={"X-Error-Code": "COMPANION_DELETED"},
             )
 
         # 2. Character Access Policy Enforcement

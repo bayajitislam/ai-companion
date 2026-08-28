@@ -73,6 +73,21 @@ def resolve_formatted_greeting(character: Character, auth_context: AuthContext) 
 
 
 
+def to_conversation_response(conv: Conversation) -> ConversationResponse:
+    """Format conversation response with accurate is_archived status based on companion lifecycle."""
+    is_archived = conv.character is None or not conv.character.is_active
+    return ConversationResponse(
+        id=conv.id,
+        user_id=conv.user_id,
+        character_id=conv.character_id,
+        title=conv.title,
+        character=conv.character,
+        is_archived=is_archived,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+    )
+
+
 @router.post("", response_model=ConversationResponse, status_code=status.HTTP_201_CREATED)
 async def create_conversation(
     body: ConversationCreate,
@@ -80,10 +95,23 @@ async def create_conversation(
     auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
     """Get or create the single persistent chat room for the authenticated user/guest and character."""
+    user_id_val = auth_context.guest_session.id if auth_context.is_guest else auth_context.user.id
+
     result = await db.execute(select(Character).where(Character.id == body.character_id))
     character = result.scalar_one_or_none()
 
     if not character or not character.is_active:
+        # Graceful Archive Fallback: If companion was deleted, check if user already has an existing conversation
+        existing_result = await db.execute(
+            select(Conversation)
+            .options(selectinload(Conversation.character))
+            .where(Conversation.user_id == user_id_val, Conversation.character_id == body.character_id)
+            .order_by(Conversation.updated_at.desc())
+        )
+        existing_conv = existing_result.scalars().first()
+        if existing_conv:
+            return to_conversation_response(existing_conv)
+
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Character not found or inactive"
         )
@@ -96,7 +124,6 @@ async def create_conversation(
                 detail="Registration required to chat with this character. Please register or log in.",
                 headers={"X-Error-Code": "REGISTRATION_REQUIRED"},
             )
-        user_id_val = auth_context.guest_session.id
         
         # Foreign key safety check for guest user record in users table
         guest_user = await db.scalar(select(User).where(User.id == user_id_val))
@@ -127,7 +154,6 @@ async def create_conversation(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=eval_res["reason"],
             )
-        user_id_val = current_user.id
 
     existing_result = await db.execute(
         select(Conversation)
@@ -138,7 +164,7 @@ async def create_conversation(
     existing_conv = existing_result.scalars().first()
 
     if existing_conv:
-        return existing_conv
+        return to_conversation_response(existing_conv)
 
     conv = Conversation(
         user_id=user_id_val,
@@ -169,7 +195,7 @@ async def create_conversation(
         .options(selectinload(Conversation.character))
         .where(Conversation.id == conv.id)
     )
-    return result.scalar_one()
+    return to_conversation_response(result.scalar_one())
 
 
 @router.get("", response_model=List[ConversationResponse])
@@ -186,7 +212,7 @@ async def list_conversations(
         .where(Conversation.user_id == user_id_val)
         .order_by(Conversation.updated_at.desc())
     )
-    return result.scalars().all()
+    return [to_conversation_response(c) for c in result.scalars().all()]
 
 
 @router.get("/{conversation_id}", response_model=ConversationResponse)
@@ -208,7 +234,7 @@ async def get_conversation(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
         )
-    return conv
+    return to_conversation_response(conv)
 
 
 @router.get("/{conversation_id}/messages", response_model=List[MessageResponse])

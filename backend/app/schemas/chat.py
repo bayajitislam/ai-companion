@@ -16,6 +16,7 @@ class ConversationResponse(BaseModel):
     character_id: uuid.UUID
     title: Optional[str] = None
     character: Optional[CharacterResponse] = None
+    is_archived: bool = False
     created_at: datetime
     updated_at: datetime
 

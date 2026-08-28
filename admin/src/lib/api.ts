@@ -1,29 +1,31 @@
 import axios from "axios";
 
 export function getApiBaseUrl(): string {
+  // 1. Check if explicitly set in localStorage override
   if (typeof window !== "undefined") {
-    // 1. Check if explicitly set in localStorage override
     const override = localStorage.getItem("api_base_url");
     if (override && override.trim()) return override.trim();
-
-    const host = window.location.hostname;
-    // If deployed on custom domain (e.g. admin.lashara.lotsofnetwork.com)
-    if (host.startsWith("admin.")) {
-      return `${window.location.protocol}//${host.replace(/^admin\./, "api.")}/api/v1`;
-    }
-    // If accessed via LAN IP (e.g. 192.168.0.160:3000)
-    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
-      return `${window.location.protocol}//${host}:8000/api/v1`;
-    }
   }
 
+  // 2. Authoritative Environment Variable (Railway / Production config)
   const envUrl = (
     process.env.NEXT_PUBLIC_API_BASE_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     ""
   ).trim();
+  if (envUrl) {
+    return envUrl;
+  }
 
-  return envUrl || "http://localhost:8000/api/v1";
+  // 3. Fallback for Local Development & LAN Testing
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+      return `${window.location.protocol}//${host}:8000/api/v1`;
+    }
+  }
+
+  return "http://localhost:8000/api/v1";
 }
 
 export const api = axios.create({

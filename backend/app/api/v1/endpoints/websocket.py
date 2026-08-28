@@ -134,7 +134,8 @@ async def websocket_chat_endpoint(
                 ):
                     await websocket.send_json({"type": "chunk", "content": chunk})
             except HTTPException as http_err:
-                await websocket.send_json({"type": "error", "message": http_err.detail})
+                error_code = http_err.headers.get("X-Error-Code", "ERROR") if http_err.headers else "ERROR"
+                await websocket.send_json({"type": "error", "error_code": error_code, "message": http_err.detail})
                 continue
             except Exception as stream_err:
                 err_msg = str(stream_err)
