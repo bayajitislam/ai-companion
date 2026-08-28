@@ -1,3 +1,4 @@
+import uuid
 import pytest
 from httpx import AsyncClient
 
@@ -282,3 +283,72 @@ async def test_conversation_user_isolation(client: AsyncClient, db_session):
         headers={"Authorization": f"Bearer {t2}"},
     )
     assert post_res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_delete_archived_conversation_permanently(client: AsyncClient, db_session):
+    # 1. Setup User & Character
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "archivedel@example.com", "password": "Password123"},
+    )
+    from sqlalchemy import select
+    from app.models.user import User
+    from app.models.character import Character
+    res = await db_session.execute(select(User).where(User.email == "archivedel@example.com"))
+    user = res.scalar_one()
+    user.is_verified = True
+    user.is_premium = True
+    await db_session.commit()
+
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "archivedel@example.com", "password": "Password123"},
+    )
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Create character
+    char_res = await client.post(
+        "/api/v1/characters",
+        json={"name": "TempChar", "title": "To be deleted", "system_prompt": "Temp", "is_public": False},
+        headers=headers,
+    )
+    char_id = char_res.json()["id"]
+
+    # Start conversation
+    conv_res = await client.post(
+        "/api/v1/conversations",
+        json={"character_id": char_id},
+        headers=headers,
+    )
+    conv_id = conv_res.json()["id"]
+
+    # Send a message
+    await client.post(
+        f"/api/v1/conversations/{conv_id}/messages",
+        json={"content": "Hello TempChar!"},
+        headers=headers,
+    )
+
+    # 2. Soft-delete the character (make it archived)
+    char_db = await db_session.get(Character, uuid.UUID(char_id))
+    char_db.is_deleted = True
+    char_db.is_active = False
+    await db_session.commit()
+
+    # Verify GET /conversations returns it with is_archived=True
+    list_res = await client.get("/api/v1/conversations", headers=headers)
+    assert list_res.status_code == 200
+    assert any(c["id"] == conv_id and c["is_archived"] is True for c in list_res.json())
+
+    # 3. DELETE /conversations/{conv_id}
+    del_res = await client.delete(f"/api/v1/conversations/{conv_id}", headers=headers)
+    assert del_res.status_code == 200
+    assert "permanently deleted" in del_res.json()["message"]
+
+    # 4. Verify GET /conversations NO LONGER returns the conversation!
+    list_res_after = await client.get("/api/v1/conversations", headers=headers)
+    assert list_res_after.status_code == 200
+    assert not any(c["id"] == conv_id for c in list_res_after.json())
+

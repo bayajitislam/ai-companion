@@ -351,7 +351,10 @@ async def delete_conversation(
     db: AsyncSession = Depends(get_db),
     auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
-    """Reset a conversation: clear message history, memory summary, and restore initial character greeting."""
+    """Delete or reset a conversation:
+    - If companion is deleted or inactive (Archived) -> permanently deletes the conversation row and messages.
+    - If companion is active -> clears messages, resets summary, and restores initial character greeting.
+    """
     user_id_val = auth_context.guest_session.id if auth_context.is_guest else auth_context.user.id
 
     result = await db.execute(
@@ -373,11 +376,19 @@ async def delete_conversation(
     for msg in messages:
         await db.delete(msg)
 
-    # 2. Reset conversation summary memory
+    # 2. Check if companion is archived (deleted or inactive)
+    is_archived = conv.character is None or not conv.character.is_active or getattr(conv.character, "is_deleted", False)
+
+    if is_archived:
+        # Permanently delete the archived conversation record
+        await db.delete(conv)
+        await db.commit()
+        return {"message": "Archived conversation permanently deleted.", "conversation_id": str(conv.id)}
+
+    # 3. For active characters: Reset conversation summary memory & re-insert initial greeting
     conv.summary = None
     conv.updated_at = datetime.now(timezone.utc)
 
-    # 3. Re-insert initial character greeting message if defined
     if conv.character and conv.character.greeting:
         formatted_content = resolve_formatted_greeting(conv.character, auth_context)
         greeting_msg = Message(
