@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { GuestFunnelStageItem } from "@/lib/api";
 import { UserCheck, MessageSquare, Shield, UserPlus, Zap, Crown } from "lucide-react";
@@ -55,7 +55,7 @@ export default function FunnelChart({ stages, overallConversionRate }: FunnelCha
       <div className="space-y-3">
         {stages.map((stage, idx) => {
           const Icon = stageIcons[stage.stage_key] || UserCheck;
-          const barWidth = Math.max(8, (stage.count / maxCount) * 100);
+          const barWidth = stage.count > 0 ? Math.max(8, (stage.count / maxCount) * 100) : 0;
 
           return (
             <div key={stage.stage_key} className="relative group">

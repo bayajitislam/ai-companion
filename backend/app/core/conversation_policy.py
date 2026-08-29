@@ -3,6 +3,7 @@ Lashara AI Conversation Usage Policy, Token Caps & Cost Protection System
 Authoritative central policy for message limits, token quotas, conversational preambles, and anti-abuse safeguards.
 """
 
+import re
 from typing import Any, Dict, Optional
 from app.models.config import AppConfig
 
@@ -81,14 +82,14 @@ class ConversationUsagePolicy:
 def format_clean_user_display_name(raw_name: Optional[str], first_name_only: bool = True) -> str:
     """Format raw user name string cleanly for AI companion tone & greeting placeholders:
 
-    - 'BAYAJIT ISLAM' -> 'Lashara' (or 'Lashara Nova' if first_name_only=False).
+    - 'BAYAJIT ISLAM' -> 'Bayajit' (or 'Bayajit Islam' if first_name_only=False).
     - 'lashara' -> 'Lashara'.
     - 'john.doe@gmail.com' -> 'John'.
-    - Empty / None -> 'friend'.
+    - Empty / None -> 'Friend'.
     - Prevents all-uppercase shouting and all-lowercase robotic names.
     """
     if not raw_name or not str(raw_name).strip():
-        return "friend"
+        return "Friend"
 
     cleaned = str(raw_name).strip()
     if "@" in cleaned:
@@ -97,9 +98,68 @@ def format_clean_user_display_name(raw_name: Optional[str], first_name_only: boo
     # Split into words, strip common punctuation, and properly title-case each word
     words = [w.strip("._-!#$*").capitalize() for w in cleaned.split() if w.strip("._-!#$*")]
     if not words:
-        return "friend"
+        return "Friend"
 
     if first_name_only:
         return words[0]
     return " ".join(words)
+
+
+def extract_clean_display_name(auth_context: Any, first_name_only: bool = True) -> str:
+    """Safely extracts and sanitizes display name from AuthContext (guest or user) without AttributeError."""
+    if not auth_context:
+        return "Friend"
+
+    is_guest = getattr(auth_context, "is_guest", False)
+    if is_guest:
+        guest_sess = getattr(auth_context, "guest_session", None)
+        raw_name = getattr(guest_sess, "full_name", None) if guest_sess else None
+        if not raw_name:
+            raw_name = "Friend"
+    else:
+        user = getattr(auth_context, "user", None)
+        if user:
+            raw_name = getattr(user, "full_name", None) or getattr(user, "username", None) or getattr(user, "email", None) or "Friend"
+        else:
+            raw_name = "Friend"
+
+    return format_clean_user_display_name(raw_name, first_name_only=first_name_only)
+
+
+def apply_companion_placeholders(
+    text: str,
+    user_name: str,
+    char_name: Optional[str] = None,
+) -> str:
+    """Safely and comprehensively replace user and character template placeholders in text.
+
+    Supports:
+    - User tags (case-insensitive):
+      {{user.name}}, {user.name}, {{user_name}}, {user_name}, {{userName}}, {userName}, {{user}}, {user}
+    - Character tags (case-insensitive):
+      {{char.name}}, {char.name}, {{char_name}}, {char_name}, {{charName}}, {charName}, {{char}}, {char},
+      {{character.name}}, {character.name}, {{character_name}}, {character_name}, {{character}}, {character},
+      {{bot}}, {bot}
+    """
+    if not text:
+        return ""
+
+    result = text
+    # User placeholders: {user}, {{user}}, {user.name}, {{user.name}}, {user_name}, {{user_name}}, {userName}, {{userName}}
+    user_pattern = re.compile(
+        r"\{\{\s*user(?:\.name|_name|name)?\s*\}\}|\{\s*user(?:\.name|_name|name)?\s*\}",
+        re.IGNORECASE,
+    )
+    result = user_pattern.sub(user_name, result)
+
+    if char_name:
+        # Character placeholders
+        char_pattern = re.compile(
+            r"\{\{\s*(?:char|character|bot)(?:\.name|_name|name)?\s*\}\}|\{\s*(?:char|character|bot)(?:\.name|_name|name)?\s*\}",
+            re.IGNORECASE,
+        )
+        result = char_pattern.sub(char_name, result)
+
+    return result
+
 

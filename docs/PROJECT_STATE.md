@@ -1,26 +1,25 @@
 # Lashara — Project State & Implementation Source of Truth
 
-> **Audit Date:** August 25, 2026  
-> **Source of Truth Status:** VERIFIED AGAINST CODEBASE (All 301 Pytests Passing, Flutter Analyze & Test Clean, Admin Build Clean)  
-> **Milestone Status:** PROMPT 11 COMPLETE — Production Infrastructure, Reverse Proxy & Deployment Hardening Verified  
-> **Database Revision:** Alembic Revision 028 (Verified Up to Date)
+> **Audit Date:** August 29, 2026  
+> **Source of Truth Status:** VERIFIED AGAINST CODEBASE (All 383 Pytests Passing, Flutter Analyze & Test Clean, Admin Build Clean)  
+> **Milestone Status:** P0 LAUNCH BLOCKERS RESOLVED — Production Infrastructure, Redis Concurrency, Reverse Proxy & Deployment Hardening Verified  
+> **Database Revision:** Alembic Revision 036 (Verified Up to Date)
 
 ---
 
 ## 1. Executive Summary & Current Position
 
 - **App Identity**: **Lashara — Anime AI Characters** (`com.lashara.ai`)
-- **Current Milestone**: Prompts 1 through 11 Complete & Verified.
-- **Backend Status**: `VERIFIED & HARDENED` — 301 Pytests passing (100%). Centralized `ConversationUsagePolicy` enforcing 50 msgs/day (Free) & 500 msgs/day (VIP), Rewarded Ad +5 message grants with daily cap & anti-replay protection, tier-based token caps (250 Free / 400 VIP), and system-level conversational preamble. Alembic Migration 028 verified up to date.
-- **Production Infrastructure & Hardening (Prompt 11)**:
+- **Current Milestone**: P0 Launch Blockers Resolved & Verified.
+- **Backend Status**: `VERIFIED & HARDENED` — 383 Pytests passing (100%). Centralized `ConversationUsagePolicy` enforcing 50 msgs/day (Free) & 500 msgs/day (VIP), Rewarded Ad +5 message grants with daily cap & anti-replay protection, tier-based token caps (250 Free / 400 VIP), and system-level conversational preamble. Alembic Migration 036 (`036_create_user_character_impressions.py`) verified up to date.
+- **Production Infrastructure & Scalability Hardening**:
   - **Reverse Proxy Support**: NGINX & Caddy templates with WebSocket upgrades (`Upgrade: websocket`, `Connection: Upgrade`), unbuffered streaming (`proxy_buffering off;`), 300s AI timeout handling, and 10MB payload size limits.
   - **Security Headers Middleware**: Injects `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(), camera=(), microphone=()`, and `Strict-Transport-Security` in production.
   - **Request Body Protection**: `RequestBodyLimitMiddleware` rejects payloads > 10MB (`HTTP 413`).
   - **Production Secret & Proxy Validation**: `validate_production_secrets` rejects weak `SECRET_KEY`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `FIRST_SUPERUSER_PASSWORD`, `REVENUECAT_WEBHOOK_SECRET`, and rejects `TRUST_ALL_PROXIES=True`.
-  - **Worker Model**: Single Uvicorn worker for single-instance V1; Redis documented as required before horizontal scaling.
-  - **Redis Status**: `NOT REQUIRED FOR CURRENT SINGLE-INSTANCE DEPLOYMENT (REQUIRED BEFORE HORIZONTAL SCALING)`.
-- **Flutter Status**: `VERIFIED & CLEAN` — `flutter analyze` 0 issues. `flutter test` clean. Anime roleplay formatting (`*actions*` in soft lilac/lavender, dialogue in crisp white), long-press message context menu, animated cyberpunk orbit loader, and glowing wave typing indicator.
-- **Admin Status**: `VERIFIED & CLEAN` — `npm run build` compiled successfully (13/13 static routes prerendered). Real-time telemetry, RevenueCat env inspector, character approval queue, popularity analytics.
+  - **Worker Model & Redis Scaling**: Single Uvicorn worker (in-memory lock default); optional Redis-backed distributed concurrency manager and sliding-window rate limiter activated automatically when `REDIS_URL` is set for multi-worker / horizontal container clusters.
+- **Flutter Status**: `VERIFIED & CLEAN` — `flutter analyze` 0 issues. `flutter test` clean. Dynamic compile-time environment variable support via `--dart-define=API_BASE_URL=...`. Anime roleplay formatting (`*actions*` in soft lilac/lavender, dialogue in crisp white), long-press message context menu, animated cyberpunk orbit loader, and glowing wave typing indicator.
+- **Admin Status**: `VERIFIED & CLEAN` — `npm.cmd run build` compiled successfully (22/22 static routes prerendered). Real-time telemetry, RevenueCat env inspector, character approval queue, popularity analytics.
 
 ---
 

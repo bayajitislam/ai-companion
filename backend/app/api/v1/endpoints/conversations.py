@@ -29,25 +29,23 @@ from app.services.ai_gateway import (
     generate_companion_ai_response,
     generate_companion_ai_response_stream,
 )
-from app.core.conversation_policy import format_clean_user_display_name
+from app.core.conversation_policy import (
+    apply_companion_placeholders,
+    extract_clean_display_name,
+    format_clean_user_display_name,
+)
 from app.services.gemini import summarize_conversation_history
 
 router = APIRouter()
 
 
 def resolve_formatted_greeting(character: Character, auth_context: AuthContext) -> str:
-    """Extract display name, title-case & clean user name, pick a candidate greeting, and substitute placeholders."""
+    """Extract display name, pick a candidate greeting, and substitute all user/character placeholders."""
     if not character or not character.greeting:
         return f"Hello! I'm {character.name if character else 'your companion'}. Happy to talk with you! 💕"
 
-    # Resolve display name (e.g. "BAYAJIT ISLAM" -> "Bayajit")
-    if auth_context.is_guest:
-        raw_name = auth_context.guest_session.full_name if hasattr(auth_context.guest_session, "full_name") and auth_context.guest_session.full_name else "friend"
-    else:
-        user = auth_context.user
-        raw_name = user.full_name or getattr(user, "username", None) or getattr(user, "email", None) or "friend"
-
-    user_name = format_clean_user_display_name(raw_name, first_name_only=True)
+    user_name = extract_clean_display_name(auth_context, first_name_only=True)
+    char_name = character.name if character else "Companion"
 
     raw_greeting = character.greeting.strip()
     candidate_greetings = []
@@ -70,14 +68,8 @@ def resolve_formatted_greeting(character: Character, auth_context: AuthContext) 
 
     selected = random.choice(candidate_greetings) if candidate_greetings else raw_greeting
 
-    # Template replacement (supports {user_name}, {{user_name}}, {user}, {{user}})
-    return (
-        selected
-        .replace("{{user_name}}", user_name)
-        .replace("{user_name}", user_name)
-        .replace("{{user}}", user_name)
-        .replace("{user}", user_name)
-    )
+    # Comprehensive template replacement (supports {{user.name}}, {user.name}, {user}, {{char.name}}, etc.)
+    return apply_companion_placeholders(selected, user_name=user_name, char_name=char_name)
 
 
 

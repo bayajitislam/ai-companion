@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # RevenueCat Integration
     REVENUECAT_WEBHOOK_SECRET: Optional[str] = None
 
+    # Redis (Optional: Used for distributed concurrency & rate limiting when scaling horizontally)
+    REDIS_URL: Optional[str] = None
+
     # Database
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_USER: str = "ai_companion"

@@ -18,6 +18,8 @@ from app.core.conversation_policy import (
     ConversationUsagePolicy,
     MAX_USER_MESSAGE_CHARS,
     RECENT_MESSAGES_LIMIT,
+    apply_companion_placeholders,
+    extract_clean_display_name,
     format_clean_user_display_name,
 )
 from app.core.quota import check_global_ai_capacity, enforce_user_daily_quota
@@ -248,13 +250,14 @@ class ConversationGenerationService:
             provider = (config.free_user_provider if config else "gemini") or "gemini"
             model_name = (config.free_user_model if config else "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
 
-        # 8. History Retrieval & Periodic Memory Auto-Summarization
+        # 8. History Retrieval & Periodic Memory Auto-Summarization (Capped at last 50 messages)
         history_result = await db.execute(
             select(Message)
             .where(Message.conversation_id == conv.id)
-            .order_by(Message.created_at.asc())
+            .order_by(Message.created_at.desc())
+            .limit(50)
         )
-        past_messages = history_result.scalars().all()
+        past_messages = list(reversed(history_result.scalars().all()))
 
         if len(past_messages) >= 20 and len(past_messages) % 20 == 0:
             raw_msgs = [{"sender": m.sender, "content": m.content} for m in past_messages[-20:]]
@@ -274,14 +277,15 @@ class ConversationGenerationService:
         ]
 
         # 9. AI Provider Gateway Call (Guaranteed Concurrency Release in finally block)
-        raw_name = (
-            auth_context.guest_session.full_name
-            if auth_context.is_guest and hasattr(auth_context.guest_session, "full_name") and auth_context.guest_session.full_name
-            else (auth_context.user.full_name or getattr(auth_context.user, "username", None) or getattr(auth_context.user, "email", None) or "friend")
+        user_display_name = extract_clean_display_name(auth_context, first_name_only=True)
+        char_name = conv.character.name if conv.character else "Companion"
+        formatted_system_prompt = apply_companion_placeholders(
+            conv.character.system_prompt,
+            user_name=user_display_name,
+            char_name=char_name,
         )
-        user_display_name = format_clean_user_display_name(raw_name, first_name_only=True)
         personalized_system_prompt = (
-            f"{conv.character.system_prompt}\n\n"
+            f"{formatted_system_prompt}\n\n"
             f"User Context: You are chatting with {user_display_name}. "
             f"Address them by their name ({user_display_name}) naturally when appropriate. Never write their name in all uppercase."
         )
@@ -542,13 +546,14 @@ class ConversationGenerationService:
             provider = (config.free_user_provider if config else "gemini") or "gemini"
             model_name = (config.free_user_model if config else "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
 
-        # 7. History Retrieval & Periodic Memory Auto-Summarization
+        # 7. Message History Retrieval (Capped at last 50 messages for scalability)
         history_result = await db.execute(
             select(Message)
             .where(Message.conversation_id == conv.id)
-            .order_by(Message.created_at.asc())
+            .order_by(Message.created_at.desc())
+            .limit(50)
         )
-        past_messages = history_result.scalars().all()
+        past_messages = list(reversed(history_result.scalars().all()))
 
         if len(past_messages) >= 20 and len(past_messages) % 20 == 0:
             raw_msgs = [{"sender": m.sender, "content": m.content} for m in past_messages[-20:]]
@@ -567,14 +572,15 @@ class ConversationGenerationService:
             for m in recent_messages[:-1]
         ]
 
-        raw_name = (
-            auth_context.guest_session.full_name
-            if auth_context.is_guest and hasattr(auth_context.guest_session, "full_name") and auth_context.guest_session.full_name
-            else (auth_context.user.full_name or getattr(auth_context.user, "username", None) or getattr(auth_context.user, "email", None) or "friend")
+        user_display_name = extract_clean_display_name(auth_context, first_name_only=True)
+        char_name = conv.character.name if conv.character else "Companion"
+        formatted_system_prompt = apply_companion_placeholders(
+            conv.character.system_prompt,
+            user_name=user_display_name,
+            char_name=char_name,
         )
-        user_display_name = format_clean_user_display_name(raw_name, first_name_only=True)
         personalized_system_prompt = (
-            f"{conv.character.system_prompt}\n\n"
+            f"{formatted_system_prompt}\n\n"
             f"User Context: You are chatting with {user_display_name}. "
             f"Address them by their name ({user_display_name}) naturally when appropriate. Never write their name in all uppercase."
         )

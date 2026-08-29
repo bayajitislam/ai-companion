@@ -50,7 +50,10 @@ export default function TimeSeriesChart({
     });
   });
 
-  const maxVal = allVals.length > 0 ? Math.max(...allVals, 1) : 1;
+  const allZero = allVals.length === 0 || allVals.every((v) => v === 0);
+  const rawMax = allVals.length > 0 ? Math.max(...allVals) : 0;
+  // If all values are 0, use a clean baseline ceiling of 10 for neat grid steps without fractional noise
+  const maxVal = allZero ? 10 : (rawMax > 0 ? rawMax : 10);
   const minVal = 0; // Baseline zero for revenue / counts
 
   // SVG dimensions

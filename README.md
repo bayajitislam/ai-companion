@@ -12,6 +12,7 @@ Lashara is a production-hardened, high-performance anime AI companion platform c
 ai-companion/
 ├── backend/       # FastAPI REST API & WebSocket server (SQLAlchemy 2.x, Alembic, Pydantic v2)
 ├── admin/         # Next.js 15+ (App Router) Admin Operator Vault (TypeScript, TailwindCSS)
+├── landing/       # Next.js 15+ (App Router) Public Consumer Landing Page (TypeScript, TailwindCSS)
 ├── docs/          # Authoritative system documentation & architecture decision records
 ├── AGENTS.md      # Permanent AI engineering rules, authority hierarchy & trust boundaries
 └── README.md      # Project overview and quickstart guide
@@ -64,7 +65,15 @@ npm run dev
 ```
 Admin Dashboard: `http://localhost:3000`
 
-### 3. Flutter Mobile Application
+### 3. Public Consumer Landing Page
+```bash
+cd landing
+npm install
+npm run dev
+```
+Landing Page: `http://localhost:3001`
+
+### 4. Flutter Mobile Application
 ```bash
 cd ../lashara
 flutter pub get
@@ -78,22 +87,49 @@ flutter run
 Run the full verification suite across all layers:
 
 ```bash
-# 1. Backend Pytests (236 tests, 100% passing)
+# 1. Backend Pytests (383 tests, 100% passing)
 cd backend
 .\.venv\Scripts\pytest -v
 
-# 2. Database Migration Verification (Revision 027)
+# 2. Database Migration Verification (Revision 036)
 .\.venv\Scripts\python scripts/verify_migrations.py
 
-# 3. Flutter Analyze & Unit/Widget Tests
+# 3. Flutter Analyze & Unit/Widget Tests (35/35 passing)
 cd ../lashara
 flutter analyze
 flutter test
 
-# 4. Admin Production Build
+# 4. Admin Production Build (22/22 static routes)
 cd ../ai-companion/admin
-npm run build
+npm.cmd run build
+
+# 5. Landing Page Production Build (6/6 static routes)
+cd ../landing
+npm.cmd run build
 ```
+
+---
+
+## 📱 Android Production Build Instructions
+
+To generate release builds for the Google Play Store with custom environment variables:
+
+```bash
+cd lashara
+
+# Build release Android App Bundle (AAB) for Google Play Console:
+flutter build appbundle --release --dart-define=API_BASE_URL=https://lashara.lotsofnetwork.com
+
+# Build standalone release APK:
+flutter build apk --release --dart-define=API_BASE_URL=https://lashara.lotsofnetwork.com
+```
+
+---
+
+## ⚙️ Scalability & Distributed Deployment
+
+- **Single Worker (V1 Default)**: Concurrency management and sliding-window rate limiters run in-memory via Python asyncio primitives.
+- **Horizontal Multi-Worker / Multi-Container Scaling**: Configure `REDIS_URL=redis://:password@host:6379/0` in `backend/.env`. The backend automatically switches to Redis atomic counters (`INCRBY`/`DECRBY`) and sorted sets (`ZADD`/`ZREMRANGEBYSCORE`) for cluster-wide concurrency and rate-limit synchronization.
 
 ---
 

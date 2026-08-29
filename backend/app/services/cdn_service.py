@@ -65,7 +65,10 @@ def upload_media_to_cdn(
     with open(local_file_path, "wb") as f:
         f.write(file_bytes)
 
-    return f"http://localhost:8000/static/uploads/avatars/{unique_filename}"
+    base_url = (settings.BACKEND_CORS_ORIGINS[0].rstrip("/") if settings.BACKEND_CORS_ORIGINS else "")
+    if base_url.startswith("http"):
+        return f"{base_url}/static/uploads/avatars/{unique_filename}"
+    return f"/static/uploads/avatars/{unique_filename}"
 
 
 def upload_avatar_to_cdn(
