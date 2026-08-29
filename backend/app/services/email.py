@@ -4,10 +4,60 @@ from email.mime.text import MIMEText
 from typing import Optional
 import aiosmtplib
 
+import httpx
 from app.core.config import settings
 from app.models.config import AppConfig
 
 logger = logging.getLogger("app.services.email")
+
+
+async def _send_via_resend_http(
+    to_email: str,
+    subject: str,
+    html_content: str,
+    from_name: str = "Lashara",
+    from_email: Optional[str] = None,
+    resend_api_key: Optional[str] = None,
+) -> bool:
+    """Send email via Resend HTTP REST API over HTTPS (Port 443). Safe from all cloud SMTP blocks."""
+    api_key = (resend_api_key or getattr(settings, "RESEND_API_KEY", "") or "").strip()
+    if not api_key:
+        return False
+
+    resend_from = (getattr(settings, "RESEND_FROM_EMAIL", "") or from_email or getattr(settings, "EMAILS_FROM_EMAIL", "") or "").strip()
+    if resend_from and not any(resend_from.lower().endswith(pub) for pub in ["@gmail.com", "@yahoo.com", "@hotmail.com", "@outlook.com"]):
+        if "@" not in resend_from:
+            # If user specified just the domain like "updates.lashara.lotsofnetwork.com"
+            resend_from = f"noreply@{resend_from}"
+        sender_header = f"{from_name} <{resend_from}>"
+    else:
+        sender_header = f"{from_name} <onboarding@resend.dev>"
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "from": sender_header,
+                    "to": [to_email],
+                    "subject": subject,
+                    "html": html_content,
+                },
+            )
+            if resp.status_code in [200, 201]:
+                email_id = resp.json().get("id", "ok") if resp.headers.get("content-type", "").startswith("application/json") else "ok"
+                logger.info(f"Successfully delivered email to {to_email} via Resend HTTP API (Secondary Fallback). ID: {email_id}")
+                return True
+            else:
+                logger.warning(f"Resend HTTP API returned status {resp.status_code}: {resp.text}")
+                return False
+    except Exception as e:
+        logger.error(f"Resend HTTP API request failed: {e}")
+        return False
 
 
 async def send_otp_email(
@@ -16,7 +66,7 @@ async def send_otp_email(
     subject: str = "Your Verification Code",
     config: Optional[AppConfig] = None,
 ) -> bool:
-    """Send OTP email via dynamic SMTP configuration or fallback to dev console logger."""
+    """Send OTP email via dynamic SMTP configuration (Primary) with Resend HTTP API fallback (Secondary)."""
     
     # Extract dynamic SMTP credentials from Admin Vault or settings fallback
     smtp_host = (config.smtp_host if config and config.smtp_host else settings.SMTP_HOST) or "mail.spacemail.com"
@@ -52,8 +102,18 @@ async def send_otp_email(
     </html>
     """
 
-    # If SMTP password is not set or placeholder, log to console for easy local development
+    # If SMTP password is not set or placeholder, check Resend or log to console
     if not smtp_password or smtp_password.startswith("YOUR_SPACESHIP"):
+        resend_success = await _send_via_resend_http(
+            to_email=to_email,
+            subject=subject,
+            html_content=html_content,
+            from_name=settings.EMAILS_FROM_NAME,
+            from_email=from_email,
+        )
+        if resend_success:
+            return True
+
         print("\n=======================================================")
         print(f"[DEV EMAIL SIMULATOR] To: {to_email}")
         print(f"Subject: {subject}")
@@ -62,7 +122,7 @@ async def send_otp_email(
         logger.info(f"Dev Email Simulator logged OTP {otp_code} for {to_email}")
         return True
 
-    # Send actual SMTP email
+    # 1. Primary Attempt: Send actual SMTP email
     message = MIMEMultipart("alternative")
     message["From"] = f"{settings.EMAILS_FROM_NAME} <{from_email}>"
     message["To"] = to_email
@@ -70,7 +130,7 @@ async def send_otp_email(
     message.attach(MIMEText(html_content, "html"))
 
     use_tls = (smtp_port == 465)
-    start_tls = (smtp_port != 465)
+    start_tls = (smtp_port == 587)
 
     try:
         await aiosmtplib.send(
@@ -81,11 +141,58 @@ async def send_otp_email(
             password=smtp_password,
             use_tls=use_tls,
             start_tls=start_tls,
+            timeout=8.0,
         )
-        logger.info(f"Successfully sent OTP email to {to_email} via SMTP ({smtp_host}:{smtp_port})")
+        logger.info(f"Successfully sent OTP email to {to_email} via Primary SMTP ({smtp_host}:{smtp_port})")
+        return True
+    except Exception as primary_err:
+        logger.warning(
+            f"Primary SMTP delivery to {to_email} failed on port {smtp_port} ({primary_err}). Attempting 2nd option (Resend HTTP / Fallback)..."
+        )
+        # Log SMTP failure immediately to system error log
+        try:
+            from app.db.session import AsyncSessionLocal
+            from app.services.telemetry import log_system_error
+            async with AsyncSessionLocal() as _sess:
+                await log_system_error(
+                    db=_sess,
+                    error_type="smtp_delivery_error",
+                    severity="warning",
+                    source=f"SMTP Primary ({smtp_host}:{smtp_port})",
+                    message=f"Primary SMTP failed for {to_email}: {str(primary_err)}",
+                    user_email=to_email,
+                )
+        except Exception:
+            pass
+
+    # 2. Secondary Option: Resend HTTP REST API over HTTPS 443 (Immune to SMTP port blocking)
+    resend_sent = await _send_via_resend_http(
+        to_email=to_email,
+        subject=subject,
+        html_content=html_content,
+        from_name=settings.EMAILS_FROM_NAME,
+        from_email=from_email,
+    )
+    if resend_sent:
+        return True
+
+    # 3. Tertiary Attempt: Fallback to alternate SMTP port if Resend is not configured
+    try:
+        alt_port = 465 if smtp_port != 465 else 587
+        await aiosmtplib.send(
+            message,
+            hostname=smtp_host,
+            port=alt_port,
+            username=smtp_user,
+            password=smtp_password,
+            use_tls=(alt_port == 465),
+            start_tls=(alt_port == 587),
+            timeout=8.0,
+        )
+        logger.info(f"Successfully sent OTP email to {to_email} via fallback SMTP ({smtp_host}:{alt_port})")
         return True
     except Exception as e:
-        logger.error(f"Failed to send email to {to_email}: {str(e)}")
+        logger.error(f"Failed to send email to {to_email} on both SMTP and Resend fallback: {str(e)}")
         print(f"\n[SMTP Error Fallback] To: {to_email} | OTP: {otp_code} | Error: {e}\n")
         try:
             from app.db.session import AsyncSessionLocal

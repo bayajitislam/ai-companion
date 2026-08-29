@@ -98,13 +98,17 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_IDS: List[str] = []
 
-    # Email SMTP Settings
+    # Email SMTP Settings (Primary Delivery)
     SMTP_HOST: str = ""
-    SMTP_PORT: int = 587
+    SMTP_PORT: int = 465
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     EMAILS_FROM_EMAIL: str = ""
-    EMAILS_FROM_NAME: str = "AI Companion Support"
+    EMAILS_FROM_NAME: str = "Lashara"
+
+    # Resend HTTP API (Secondary / Fallback Delivery over HTTPS 443)
+    RESEND_API_KEY: str = ""
+    RESEND_FROM_EMAIL: str = ""
 
     # Gemini & AI Providers
     GEMINI_API_KEY: str = ""

@@ -776,7 +776,7 @@ export const bannerApi = {
   uploadMedia: (file: File) => {
     const formData = new FormData();
     formData.append("file", file);
-    return api.post<{ url: string }>("/uploads/image", formData, {
+    return api.post<{ url: string }>("/uploads/banner", formData, {
       headers: { "Content-Type": "multipart/form-data" },
     });
   },

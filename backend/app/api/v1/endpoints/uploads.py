@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user, get_db
+from app.api.deps import get_current_active_user, get_current_admin_user, get_db
 from app.models.config import AppConfig
 from app.models.user import User
 from app.services.cdn_service import upload_avatar_to_cdn, upload_media_to_cdn
@@ -45,12 +45,13 @@ async def upload_character_avatar(
 
 
 @router.post("/banner")
-async def upload_character_banner(
+@router.post("/image")  # Admin dashboard alias
+async def upload_banner_media(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ) -> Any:
-    """Upload custom companion banner image or animated GIF to Cloud CDN or local static storage."""
+    """Upload promotional banner image or animated GIF to Cloud CDN (Admin only)."""
     allowed_content_types = ["image/png", "image/jpeg", "image/webp", "image/gif"]
     if file.content_type not in allowed_content_types:
         raise HTTPException(
