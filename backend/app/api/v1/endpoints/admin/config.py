@@ -186,8 +186,10 @@ async def update_app_config(
         "google_client_id",
         "free_user_provider",
         "free_user_model",
+        "free_ai_key_id",
         "vip_user_provider",
         "vip_user_model",
+        "vip_ai_key_id",
         # Home Recommendation Settings
         "home_recommendations_enabled",
         "home_exploration_pct",

@@ -141,9 +141,26 @@ export interface AppConfig {
 
   free_user_provider: string;
   free_user_model: string;
+  free_ai_key_id?: number | null;
   vip_user_provider: string;
   vip_user_model: string;
+  vip_ai_key_id?: number | null;
 
+  updated_at: string;
+}
+
+export interface AIKeyConfig {
+  id: number;
+  name: string;
+  provider: string;
+  model_name: string;
+  api_key_masked: string;
+  is_active: boolean;
+  input_price_per_1m?: number | null;
+  output_price_per_1m?: number | null;
+  is_free_tier: boolean;
+  is_vip_tier: boolean;
+  created_at: string;
   updated_at: string;
 }
 
@@ -494,6 +511,7 @@ export interface GuestFunnelTrendPoint {
   chats_started: number;
   gates_shown: number;
   signups: number;
+  returning_logins: number;
   vip_conversions: number;
   conversion_rate_pct: number;
 }
@@ -504,6 +522,7 @@ export interface AdminGuestFunnelResponse {
   total_chats_started: number;
   total_gates_shown: number;
   total_signups: number;
+  total_returning_logins: number;
   total_active_users: number;
   total_vip_conversions: number;
   overall_conversion_rate_pct: number;
@@ -803,4 +822,31 @@ export const homeSettingsApi = {
     banner_placement_frequency: number;
   }>) =>
     api.patch<HomeFeedSettings>("/admin/home/settings", payload),
+};
+
+export const aiKeysApi = {
+  list: () => api.get<AIKeyConfig[]>("/admin/ai-keys"),
+  create: (payload: {
+    name: string;
+    provider: string;
+    model_name: string;
+    api_key: string;
+    is_active?: boolean;
+    input_price_per_1m?: number | null;
+    output_price_per_1m?: number | null;
+  }) => api.post<AIKeyConfig>("/admin/ai-keys", payload),
+  update: (
+    id: number,
+    payload: Partial<{
+      name: string;
+      provider: string;
+      model_name: string;
+      api_key: string;
+      is_active: boolean;
+      input_price_per_1m?: number | null;
+      output_price_per_1m?: number | null;
+    }>
+  ) => api.patch<AIKeyConfig>(`/admin/ai-keys/${id}`, payload),
+  delete: (id: number) =>
+    api.delete<{ detail: string }>(`/admin/ai-keys/${id}`),
 };

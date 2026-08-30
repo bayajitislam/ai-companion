@@ -29,10 +29,40 @@ from app.models.conversation import Conversation
 from app.models.guest import GuestSession
 from app.models.message import Message
 from app.models.user import User
+from app.models.ai_key import AIKeyConfig
 from app.services.ai_gateway import (
     generate_companion_ai_response,
     generate_companion_ai_response_stream,
 )
+
+
+async def _resolve_tier_ai_config(
+    db: AsyncSession, is_vip: bool, config: Optional[AppConfig]
+) -> tuple[str, str, Optional[str], Optional[float], Optional[float]]:
+    """Resolve dynamic AIKeyConfig provider, model, decrypted API key, and custom pricing overrides."""
+    key_id = (config.vip_ai_key_id if is_vip else config.free_ai_key_id) if config else None
+    if key_id and db:
+        res = await db.execute(
+            select(AIKeyConfig).where(AIKeyConfig.id == key_id, AIKeyConfig.is_active == True)
+        )
+        key_cfg = res.scalar_one_or_none()
+        if key_cfg and key_cfg.api_key:
+            return (
+                key_cfg.provider,
+                key_cfg.model_name,
+                key_cfg.api_key,
+                key_cfg.input_price_per_1m,
+                key_cfg.output_price_per_1m,
+            )
+
+    # Fallback to static AppConfig & server-side .env
+    if is_vip:
+        p = (config.vip_user_provider if config else "gemini") or "gemini"
+        m = (config.vip_user_model if config else "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
+    else:
+        p = (config.free_user_provider if config else "gemini") or "gemini"
+        m = (config.free_user_model if config else "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
+    return p, m, None, None, None
 from app.services.gemini import summarize_conversation_history
 
 logger = logging.getLogger("app.services.conversation_generation")
@@ -238,17 +268,12 @@ class ConversationGenerationService:
             await GenerationConcurrencyManager.release(rate_entity_key)
             raise
 
-        # 9. Model Routing & Token Policy
+        # 9. Model Routing & Token Policy (Dynamic Key & Model Selection)
         is_vip = not auth_context.is_guest and getattr(auth_context.user, "is_premium", False)
         tier_policy = ConversationUsagePolicy.get_tier_policy(is_vip, config)
         max_output_tokens = tier_policy["max_output_tokens"]
 
-        if is_vip:
-            provider = (config.vip_user_provider if config else "gemini") or "gemini"
-            model_name = (config.vip_user_model if config else "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
-        else:
-            provider = (config.free_user_provider if config else "gemini") or "gemini"
-            model_name = (config.free_user_model if config else "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
+        provider, model_name, custom_api_key, custom_in_price, custom_out_price = await _resolve_tier_ai_config(db, is_vip, config)
 
         # 8. History Retrieval & Periodic Memory Auto-Summarization (Capped at last 50 messages)
         history_result = await db.execute(
@@ -302,6 +327,9 @@ class ConversationGenerationService:
                     memory_summary=conv.summary,
                     config=config,
                     max_output_tokens=max_output_tokens,
+                    custom_api_key=custom_api_key,
+                    custom_input_price=custom_in_price,
+                    custom_output_price=custom_out_price,
                 )
             finally:
                 await GenerationConcurrencyManager.release(rate_entity_key)
@@ -534,17 +562,12 @@ class ConversationGenerationService:
             await GenerationConcurrencyManager.release(rate_entity_key)
             raise
 
-        # 8. Model Routing & Token Policy
+        # 8. Model Routing & Token Policy (Dynamic Key & Model Selection)
         is_vip = not auth_context.is_guest and getattr(auth_context.user, "is_premium", False)
         tier_policy = ConversationUsagePolicy.get_tier_policy(is_vip, config)
         max_output_tokens = tier_policy["max_output_tokens"]
 
-        if is_vip:
-            provider = (config.vip_user_provider if config else "gemini") or "gemini"
-            model_name = (config.vip_user_model if config else "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
-        else:
-            provider = (config.free_user_provider if config else "gemini") or "gemini"
-            model_name = (config.free_user_model if config else "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
+        provider, model_name, custom_api_key, custom_in_price, custom_out_price = await _resolve_tier_ai_config(db, is_vip, config)
 
         # 7. Message History Retrieval (Capped at last 50 messages for scalability)
         history_result = await db.execute(
@@ -601,6 +624,9 @@ class ConversationGenerationService:
                     config=config,
                     max_output_tokens=max_output_tokens,
                     usage_out=gateway_usage,
+                    custom_api_key=custom_api_key,
+                    custom_input_price=custom_in_price,
+                    custom_output_price=custom_out_price,
                 ):
                     full_chunks.append(chunk)
                     yield chunk

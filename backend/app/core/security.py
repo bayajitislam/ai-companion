@@ -69,6 +69,46 @@ def create_refresh_token(subject: Union[str, Any], expires_delta: Optional[timed
     return encoded_jwt
 
 
+def get_fernet_cipher():
+    import base64
+    from cryptography.fernet import Fernet
+    key = base64.urlsafe_b64encode(hashlib.sha256(settings.SECRET_KEY.encode("utf-8")).digest())
+    return Fernet(key)
+
+
+def encrypt_secret(plain_text: Optional[str]) -> Optional[str]:
+    """Encrypt sensitive string at rest using AES-256 Fernet derived from server SECRET_KEY."""
+    if not plain_text or not plain_text.strip():
+        return None
+    plain = plain_text.strip()
+    cipher = get_fernet_cipher()
+    encrypted_bytes = cipher.encrypt(plain.encode("utf-8"))
+    return encrypted_bytes.decode("utf-8")
+
+
+def decrypt_secret(cipher_text: Optional[str]) -> Optional[str]:
+    """Decrypt sensitive string encrypted with AES-256 Fernet."""
+    if not cipher_text or not cipher_text.strip():
+        return None
+    try:
+        cipher = get_fernet_cipher()
+        decrypted_bytes = cipher.decrypt(cipher_text.strip().encode("utf-8"))
+        return decrypted_bytes.decode("utf-8")
+    except Exception:
+        # Fallback if text was stored unencrypted or legacy
+        return cipher_text.strip()
+
+
+def mask_api_key(key_text: Optional[str]) -> str:
+    """Return a masked representation of an API key for safe UI display (e.g. ••••••••••••a1b2)."""
+    if not key_text:
+        return ""
+    decrypted = decrypt_secret(key_text) or key_text
+    if len(decrypted) <= 8:
+        return "••••••••••••"
+    return f"••••••••••••{decrypted[-4:]}"
+
+
 def verify_refresh_token(token: str) -> Optional[str]:
     try:
         payload = jwt.decode(

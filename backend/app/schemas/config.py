@@ -32,11 +32,13 @@ class AppConfigBase(BaseModel):
     # Google Auth Public Settings
     google_client_id: Optional[str] = None
 
-    # Model Routing
+    # Model Routing & Dynamic Keys
     free_user_provider: str = "gemini"
     free_user_model: str = "gemini-3.1-flash-lite"
+    free_ai_key_id: Optional[int] = None
     vip_user_provider: str = "gemini"
     vip_user_model: str = "gemini-3.1-flash-lite"
+    vip_ai_key_id: Optional[int] = None
 
     updated_at: datetime
 
@@ -108,8 +110,10 @@ class AppConfigUpdate(BaseModel):
 
     free_user_provider: Optional[str] = None
     free_user_model: Optional[str] = None
+    free_ai_key_id: Optional[int] = None
     vip_user_provider: Optional[str] = None
     vip_user_model: Optional[str] = None
+    vip_ai_key_id: Optional[int] = None
 
 
 class MonetizationAdEligibilityResponse(BaseModel):

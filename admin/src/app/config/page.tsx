@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, AppConfig, EnvStatusItem } from "@/lib/api";
+import { api, aiKeysApi, AppConfig, AIKeyConfig, EnvStatusItem } from "@/lib/api";
 import Switch from "@/components/ui/Switch";
 import Toast from "@/components/ui/Toast";
 import {
@@ -21,10 +21,16 @@ import {
   Sparkles,
   Users,
   Flame,
+  Key,
+  Plus,
+  Trash2,
+  Edit3,
+  Check,
+  X,
 } from "lucide-react";
 
 const PROVIDER_OPTIONS = [
-  { id: "gemini", name: "Google Gemini AI", models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-flash-latest", "gemini-3.1-flash-lite"] },
+  { id: "gemini", name: "Google Gemini AI", models: ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-pro"] },
   { id: "openai", name: "OpenAI GPT-4", models: ["gpt-4o-mini", "gpt-4o"] },
   { id: "deepseek", name: "DeepSeek Engine", models: ["deepseek-chat", "deepseek-reasoner"] },
   { id: "openrouter", name: "OpenRouter / Custom AI", models: ["moonshot-v1-8k", "meta-llama/llama-3.3-70b-instruct"] },
@@ -34,7 +40,7 @@ const CONFIG_TABS = [
   { id: "all", label: "All Settings", icon: Layers },
   { id: "security", label: "Environment & Vault", icon: ShieldCheck },
   { id: "version", label: "App Version Control", icon: Smartphone },
-  { id: "routing", label: "AI Model Routing", icon: Sliders },
+  { id: "routing", label: "AI Model Routing & Keys", icon: Sliders },
   { id: "protection", label: "Limits & Circuit Breaker", icon: Zap },
   { id: "guest", label: "Guest & Retention", icon: Sparkles },
   { id: "admob", label: "AdMob Monetization", icon: DollarSign },
@@ -43,6 +49,7 @@ const CONFIG_TABS = [
 export default function ConfigPage() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [envStatus, setEnvStatus] = useState<EnvStatusItem[]>([]);
+  const [aiKeys, setAiKeys] = useState<AIKeyConfig[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("all");
   const [savingSection, setSavingSection] = useState<string | null>(null);
@@ -75,11 +82,26 @@ export default function ConfigPage() {
   const [forceUpdateMessage, setForceUpdateMessage] = useState("A critical update is required to continue using the application.");
   const [playStoreUrl, setPlayStoreUrl] = useState("https://play.google.com/store/apps/details?id=com.lashara.ai");
 
-  // Model Routing
+  // Model Routing & Dynamic Keys
   const [freeProvider, setFreeProvider] = useState("gemini");
-  const [freeModel, setFreeModel] = useState("gemini-2.5-flash");
+  const [freeModel, setFreeModel] = useState("gemini-3.1-flash-lite");
+  const [freeAiKeyId, setFreeAiKeyId] = useState<number | null>(null);
   const [vipProvider, setVipProvider] = useState("gemini");
-  const [vipModel, setVipModel] = useState("gemini-2.5-flash");
+  const [vipModel, setVipModel] = useState("gemini-3.1-flash-lite");
+  const [vipAiKeyId, setVipAiKeyId] = useState<number | null>(null);
+
+  // AI Key Modal State
+  const [showKeyModal, setShowKeyModal] = useState(false);
+  const [editingKeyId, setEditingKeyId] = useState<number | null>(null);
+  const [keyName, setKeyName] = useState("");
+  const [keyProvider, setKeyProvider] = useState("gemini");
+  const [keyModelName, setKeyModelName] = useState("gemini-3.1-flash-lite");
+  const [keyApiKey, setKeyApiKey] = useState("");
+  const [keyInputPrice, setKeyInputPrice] = useState("");
+  const [keyOutputPrice, setKeyOutputPrice] = useState("");
+  const [keyIsActive, setKeyIsActive] = useState(true);
+  const [savingKey, setSavingKey] = useState(false);
+  const [deletingKeyId, setDeletingKeyId] = useState<number | null>(null);
 
   const applyConfigToState = (data: AppConfig) => {
     setConfig(data);
@@ -108,17 +130,21 @@ export default function ConfigPage() {
     if (data.play_store_url !== undefined) setPlayStoreUrl(data.play_store_url || "https://play.google.com/store/apps/details?id=com.lashara.ai");
 
     if (data.free_user_provider !== undefined) setFreeProvider(data.free_user_provider || "gemini");
-    if (data.free_user_model !== undefined) setFreeModel(data.free_user_model || "gemini-2.5-flash");
+    if (data.free_user_model !== undefined) setFreeModel(data.free_user_model || "gemini-3.1-flash-lite");
+    if (data.free_ai_key_id !== undefined) setFreeAiKeyId(data.free_ai_key_id);
+
     if (data.vip_user_provider !== undefined) setVipProvider(data.vip_user_provider || "gemini");
-    if (data.vip_user_model !== undefined) setVipModel(data.vip_user_model || "gemini-2.5-flash");
+    if (data.vip_user_model !== undefined) setVipModel(data.vip_user_model || "gemini-3.1-flash-lite");
+    if (data.vip_ai_key_id !== undefined) setVipAiKeyId(data.vip_ai_key_id);
   };
 
   const fetchConfig = async () => {
     setLoading(true);
     try {
-      const [configRes, envRes] = await Promise.allSettled([
+      const [configRes, envRes, keysRes] = await Promise.allSettled([
         api.get("/admin/config"),
         api.get("/admin/config/env-status"),
+        aiKeysApi.list(),
       ]);
 
       if (configRes.status === "fulfilled") {
@@ -127,6 +153,10 @@ export default function ConfigPage() {
 
       if (envRes.status === "fulfilled") {
         setEnvStatus(envRes.value.data.items || []);
+      }
+
+      if (keysRes.status === "fulfilled") {
+        setAiKeys(keysRes.value.data || []);
       }
     } catch (err) {
       console.error("Failed to fetch app config", err);
@@ -177,10 +207,118 @@ export default function ConfigPage() {
       play_store_url: playStoreUrl,
       free_user_provider: freeProvider,
       free_user_model: freeModel,
+      free_ai_key_id: freeAiKeyId,
       vip_user_provider: vipProvider,
       vip_user_model: vipModel,
+      vip_ai_key_id: vipAiKeyId,
     };
     await savePartialConfig(fullPayload, "All Remote Configuration");
+  };
+
+  const openAddKeyModal = () => {
+    setEditingKeyId(null);
+    setKeyName("");
+    setKeyProvider("gemini");
+    setKeyModelName("gemini-3.1-flash-lite");
+    setKeyApiKey("");
+    setKeyInputPrice("");
+    setKeyOutputPrice("");
+    setKeyIsActive(true);
+    setShowKeyModal(true);
+  };
+
+  const openEditKeyModal = (k: AIKeyConfig) => {
+    setEditingKeyId(k.id);
+    setKeyName(k.name);
+    setKeyProvider(k.provider);
+    setKeyModelName(k.model_name);
+    setKeyApiKey("");
+    setKeyInputPrice(k.input_price_per_1m != null ? String(k.input_price_per_1m) : "");
+    setKeyOutputPrice(k.output_price_per_1m != null ? String(k.output_price_per_1m) : "");
+    setKeyIsActive(k.is_active);
+    setShowKeyModal(true);
+  };
+
+  const handleSaveKey = async () => {
+    if (!keyName.trim()) {
+      setToast({ msg: "Please enter a key label name.", type: "error" });
+      return;
+    }
+    if (!keyModelName.trim()) {
+      setToast({ msg: "Please enter a target model name.", type: "error" });
+      return;
+    }
+    if (!editingKeyId && !keyApiKey.trim()) {
+      setToast({ msg: "Please enter the API key.", type: "error" });
+      return;
+    }
+
+    const inPriceVal = keyInputPrice.trim() !== "" ? Number(keyInputPrice.trim()) : null;
+    const outPriceVal = keyOutputPrice.trim() !== "" ? Number(keyOutputPrice.trim()) : null;
+
+    setSavingKey(true);
+    try {
+      if (editingKeyId) {
+        await aiKeysApi.update(editingKeyId, {
+          name: keyName.trim(),
+          provider: keyProvider,
+          model_name: keyModelName.trim(),
+          is_active: keyIsActive,
+          input_price_per_1m: inPriceVal,
+          output_price_per_1m: outPriceVal,
+          ...(keyApiKey.trim() ? { api_key: keyApiKey.trim() } : {}),
+        });
+        setToast({ msg: `AI key '${keyName}' updated successfully.`, type: "success" });
+      } else {
+        await aiKeysApi.create({
+          name: keyName.trim(),
+          provider: keyProvider,
+          model_name: keyModelName.trim(),
+          api_key: keyApiKey.trim(),
+          is_active: keyIsActive,
+          input_price_per_1m: inPriceVal,
+          output_price_per_1m: outPriceVal,
+        });
+        setToast({ msg: `AI key '${keyName}' registered successfully.`, type: "success" });
+      }
+      setShowKeyModal(false);
+      // Refresh keys list
+      const keysRes = await aiKeysApi.list();
+      setAiKeys(keysRes.data || []);
+    } catch (err: any) {
+      setToast({ msg: err.response?.data?.detail || "Failed to save AI key.", type: "error" });
+    } finally {
+      setSavingKey(false);
+    }
+  };
+
+  const handleDeleteKey = async (id: number, name: string) => {
+    if (!confirm(`Are you sure you want to delete AI key '${name}'? This will unbind it from any active user tier.`)) {
+      return;
+    }
+    setDeletingKeyId(id);
+    try {
+      await aiKeysApi.delete(id);
+      setToast({ msg: `AI key '${name}' deleted successfully.`, type: "success" });
+      const [configRes, keysRes] = await Promise.all([api.get("/admin/config"), aiKeysApi.list()]);
+      applyConfigToState(configRes.data);
+      setAiKeys(keysRes.data || []);
+    } catch (err: any) {
+      setToast({ msg: err.response?.data?.detail || "Failed to delete AI key.", type: "error" });
+    } finally {
+      setDeletingKeyId(null);
+    }
+  };
+
+  const handleToggleKeyActive = async (key: AIKeyConfig) => {
+    try {
+      await aiKeysApi.update(key.id, { is_active: !key.is_active });
+      const keysRes = await aiKeysApi.list();
+      setAiKeys(keysRes.data || []);
+      setToast({ msg: `Key '${key.name}' ${!key.is_active ? "activated" : "deactivated"}.`, type: "success" });
+    } catch (err: any) {
+      setToast({ msg: "Failed to toggle key status.", type: "error" });
+    }
   };
 
   const getAvailableModels = (prov: string) => {
@@ -429,9 +567,9 @@ export default function ConfigPage() {
             </div>
           )}
 
-          {/* 3. DYNAMIC MULTI-PROVIDER AI MODEL ROUTING */}
+          {/* 3. DYNAMIC MULTI-PROVIDER AI MODEL ROUTING & KEY VAULT */}
           {(activeTab === "all" || activeTab === "routing") && (
-            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
+            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-6 shadow-xs">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
@@ -439,109 +577,330 @@ export default function ConfigPage() {
                   </div>
                   <div>
                     <h2 className="text-sm md:text-base font-bold text-[var(--foreground)] flex items-center gap-2">
-                      Multi-Provider Model Routing Gateway
+                      Multi-Provider AI Keys & Model Routing Gateway
                     </h2>
                     <p className="text-xs text-[var(--muted)]">
-                      Route Free vs VIP users to different AI engines and model tiers in real-time.
+                      Register custom API keys with specific model identifiers and dynamically route Free vs VIP tiers.
                     </p>
                   </div>
                 </div>
 
-                <button
-                  disabled={savingSection === "Model Routing"}
-                  onClick={() =>
-                    savePartialConfig(
-                      {
-                        free_user_provider: freeProvider,
-                        free_user_model: freeModel,
-                        vip_user_provider: vipProvider,
-                        vip_user_model: vipModel,
-                      },
-                      "Model Routing"
-                    )
-                  }
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{savingSection === "Model Routing" ? "Saving..." : "Save Model Routes"}</span>
-                </button>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    onClick={openAddKeyModal}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add AI API Key</span>
+                  </button>
+
+                  <button
+                    disabled={savingSection === "Model Routing"}
+                    onClick={() =>
+                      savePartialConfig(
+                        {
+                          free_user_provider: freeProvider,
+                          free_user_model: freeModel,
+                          free_ai_key_id: freeAiKeyId,
+                          vip_user_provider: vipProvider,
+                          vip_user_model: vipModel,
+                          vip_ai_key_id: vipAiKeyId,
+                        },
+                        "Model Routing"
+                      )
+                    }
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--surface-input)] hover:bg-[var(--surface-elevated)] text-[var(--foreground)] border border-[var(--border)] text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+                  >
+                    <Save className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>{savingSection === "Model Routing" ? "Saving..." : "Save Route Assignments"}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Free Tier */}
-                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-3.5">
-                  <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold text-xs uppercase tracking-wider pb-2 border-b border-[var(--border)]">
-                    <Cpu className="w-4 h-4" />
-                    <span>Free User Route</span>
+              {/* ── Registered API Keys Catalog ─────────────────────────── */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">
+                    <Key className="w-4 h-4 text-indigo-500" />
+                    <span>Registered Provider Keys & Models ({aiKeys.length})</span>
                   </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-[var(--foreground)]">Active Provider</label>
-                    <select
-                      value={freeProvider}
-                      onChange={(e) => {
-                        const p = e.target.value;
-                        setFreeProvider(p);
-                        setFreeModel(getAvailableModels(p)[0]);
-                      }}
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-amber-500"
-                    >
-                      {PROVIDER_OPTIONS.map((o) => (
-                        <option key={o.id} value={o.id}>{o.name}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-[var(--foreground)]">Model</label>
-                    <select
-                      value={freeModel}
-                      onChange={(e) => setFreeModel(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-amber-500"
-                    >
-                      {getAvailableModels(freeProvider).map((m) => (
-                        <option key={m} value={m}>{m}</option>
-                      ))}
-                    </select>
-                  </div>
+                  <span className="text-[11px] text-[var(--muted)]">
+                    Keys are stored encrypted with AES-256 and masked in the UI.
+                  </span>
                 </div>
 
-                {/* VIP Tier */}
+                {aiKeys.length === 0 ? (
+                  <div className="p-8 text-center rounded-xl bg-[var(--surface-input)] border border-dashed border-[var(--border)] space-y-2">
+                    <Key className="w-8 h-8 mx-auto text-[var(--muted)] opacity-50" />
+                    <p className="text-xs font-semibold text-[var(--foreground)]">No custom AI API keys registered yet.</p>
+                    <p className="text-[11px] text-[var(--muted)]">
+                      The backend is currently using default credentials from the server <code className="font-mono text-indigo-500">.env</code> file.
+                    </p>
+                    <button
+                      onClick={openAddKeyModal}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 mt-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-all"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Register First API Key</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface-input)]">
+                    <table className="w-full text-left">
+                        <thead>
+                        <tr className="border-b border-[var(--border)] text-left text-[11px] font-bold text-[var(--muted)] uppercase tracking-wider bg-[var(--surface-input)]">
+                          <th className="px-4 py-3">Key Label</th>
+                          <th className="px-4 py-3">Provider</th>
+                          <th className="px-4 py-3">Model</th>
+                          <th className="px-4 py-3">API Key (Masked)</th>
+                          <th className="px-4 py-3">Pricing / 1M</th>
+                          <th className="px-4 py-3">Assigned Tier</th>
+                          <th className="px-4 py-3 text-center">Status</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)] text-xs">
+                        {aiKeys.map((k) => {
+                          const isFree = freeAiKeyId === k.id;
+                          const isVip = vipAiKeyId === k.id;
+                          const providerColors: Record<string, string> = {
+                            gemini: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+                            openai: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+                            deepseek: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
+                            openrouter: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+                          };
+
+                          return (
+                            <tr key={k.id} className="hover:bg-[var(--surface-elevated)] transition-colors">
+                              <td className="px-4 py-3 font-semibold text-[var(--foreground)]">
+                                {k.name}
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase border ${providerColors[k.provider] || "bg-gray-500/10 text-gray-500 border-gray-500/20"}`}>
+                                  {k.provider}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 font-mono font-medium text-[var(--foreground)]">
+                                {k.model_name}
+                              </td>
+                              <td className="px-4 py-3 font-mono text-[var(--muted)] text-[11px]">
+                                {k.api_key_masked}
+                              </td>
+                              <td className="px-4 py-3 font-mono text-xs">
+                                {k.input_price_per_1m != null && k.output_price_per_1m != null ? (
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                    ${k.input_price_per_1m} / ${k.output_price_per_1m}
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-[var(--muted-soft)]">Default auto</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {isFree && (
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                                      FREE TIER
+                                    </span>
+                                  )}
+                                  {isVip && (
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+                                      VIP TIER
+                                    </span>
+                                  )}
+                                  {!isFree && !isVip && (
+                                    <span className="text-[11px] text-[var(--muted-soft)]">Unassigned</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-center">
+                                <button
+                                  onClick={() => handleToggleKeyActive(k)}
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-all ${
+                                    k.is_active
+                                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-rose-500/10 hover:text-rose-600 hover:border-rose-500/20"
+                                      : "bg-gray-500/10 text-gray-500 border-gray-500/20 hover:bg-emerald-500/10 hover:text-emerald-600 hover:border-emerald-500/20"
+                                  }`}
+                                  title="Click to toggle active status"
+                                >
+                                  {k.is_active ? "ENABLED" : "DISABLED"}
+                                </button>
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    onClick={() => openEditKeyModal(k)}
+                                    className="p-1.5 rounded-lg hover:bg-[var(--surface-input)] text-[var(--muted)] hover:text-indigo-500 transition-colors"
+                                    title="Edit AI Key"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    disabled={deletingKeyId === k.id}
+                                    onClick={() => handleDeleteKey(k.id, k.name)}
+                                    className="p-1.5 rounded-lg hover:bg-rose-500/10 text-[var(--muted)] hover:text-rose-500 transition-colors disabled:opacity-50"
+                                    title="Delete AI Key"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Active Tier Route Assignments ───────────────────────── */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-[var(--border)]">
+                {/* Free Tier Selector */}
                 <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-3.5">
-                  <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-xs uppercase tracking-wider pb-2 border-b border-[var(--border)]">
-                    <Crown className="w-4 h-4 text-amber-500" />
-                    <span>VIP Subscriber Route</span>
+                  <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+                    <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold text-xs uppercase tracking-wider">
+                      <Cpu className="w-4 h-4" />
+                      <span>Free / Guest Tier Assignment</span>
+                    </div>
+                    {freeAiKeyId && (
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                        CUSTOM KEY ACTIVE
+                      </span>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-[var(--foreground)]">Active Provider</label>
+                    <label className="block text-xs font-semibold text-[var(--foreground)]">Selected Key Configuration</label>
                     <select
-                      value={vipProvider}
+                      value={freeAiKeyId ?? "env_default"}
                       onChange={(e) => {
-                        const p = e.target.value;
-                        setVipProvider(p);
-                        setVipModel(getAvailableModels(p)[0]);
+                        const val = e.target.value;
+                        if (val === "env_default") {
+                          setFreeAiKeyId(null);
+                        } else {
+                          const selected = aiKeys.find((k) => k.id === Number(val));
+                          setFreeAiKeyId(Number(val));
+                          if (selected) {
+                            setFreeProvider(selected.provider);
+                            setFreeModel(selected.model_name);
+                          }
+                        }
                       }}
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-indigo-500"
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-amber-500 font-medium"
                     >
-                      {PROVIDER_OPTIONS.map((o) => (
-                        <option key={o.id} value={o.id}>{o.name}</option>
+                      <option value="env_default">⚡ Use Server Environment (.env default)</option>
+                      {aiKeys.filter((k) => k.is_active).map((k) => (
+                        <option key={k.id} value={k.id}>
+                          🔑 {k.name} ({k.provider.toUpperCase()} — {k.model_name})
+                        </option>
                       ))}
                     </select>
                   </div>
 
+                  {!freeAiKeyId && (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-[var(--muted)]">Fallback Provider</label>
+                        <select
+                          value={freeProvider}
+                          onChange={(e) => {
+                            const p = e.target.value;
+                            setFreeProvider(p);
+                            setFreeModel(getAvailableModels(p)[0]);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-amber-500"
+                        >
+                          {PROVIDER_OPTIONS.map((o) => (
+                            <option key={o.id} value={o.id}>{o.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-[var(--muted)]">Fallback Model</label>
+                        <input
+                          type="text"
+                          value={freeModel}
+                          onChange={(e) => setFreeModel(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-amber-500 font-mono"
+                          placeholder="e.g. gemini-3.1-flash-lite"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* VIP Subscriber Tier Selector */}
+                <div className="p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+                    <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-xs uppercase tracking-wider">
+                      <Crown className="w-4 h-4 text-amber-500" />
+                      <span>VIP / Premium Tier Assignment</span>
+                    </div>
+                    {vipAiKeyId && (
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                        CUSTOM KEY ACTIVE
+                      </span>
+                    )}
+                  </div>
+
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-[var(--foreground)]">Model</label>
+                    <label className="block text-xs font-semibold text-[var(--foreground)]">Selected Key Configuration</label>
                     <select
-                      value={vipModel}
-                      onChange={(e) => setVipModel(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-indigo-500"
+                      value={vipAiKeyId ?? "env_default"}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "env_default") {
+                          setVipAiKeyId(null);
+                        } else {
+                          const selected = aiKeys.find((k) => k.id === Number(val));
+                          setVipAiKeyId(Number(val));
+                          if (selected) {
+                            setVipProvider(selected.provider);
+                            setVipModel(selected.model_name);
+                          }
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-indigo-500 font-medium"
                     >
-                      {getAvailableModels(vipProvider).map((m) => (
-                        <option key={m} value={m}>{m}</option>
+                      <option value="env_default">⚡ Use Server Environment (.env default)</option>
+                      {aiKeys.filter((k) => k.is_active).map((k) => (
+                        <option key={k.id} value={k.id}>
+                          🔑 {k.name} ({k.provider.toUpperCase()} — {k.model_name})
+                        </option>
                       ))}
                     </select>
                   </div>
+
+                  {!vipAiKeyId && (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-[var(--muted)]">Fallback Provider</label>
+                        <select
+                          value={vipProvider}
+                          onChange={(e) => {
+                            const p = e.target.value;
+                            setVipProvider(p);
+                            setVipModel(getAvailableModels(p)[0]);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-indigo-500"
+                        >
+                          {PROVIDER_OPTIONS.map((o) => (
+                            <option key={o.id} value={o.id}>{o.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-[var(--muted)]">Fallback Model</label>
+                        <input
+                          type="text"
+                          value={vipModel}
+                          onChange={(e) => setVipModel(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] text-xs outline-none focus:border-indigo-500 font-mono"
+                          placeholder="e.g. gemini-3.1-flash-lite"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -919,6 +1278,184 @@ export default function ConfigPage() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ─── Add / Edit AI Key Modal Dialog ─────────────────────────── */}
+      {showKeyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-lg rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                  <Key className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--foreground)]">
+                    {editingKeyId ? "Edit AI Key Configuration" : "Register New AI API Key"}
+                  </h3>
+                  <p className="text-[11px] text-[var(--muted)]">
+                    AES-256 encrypted at rest. Never exposed in plaintext to browsers.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowKeyModal(false)}
+                className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-input)] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {/* Key Label */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[var(--foreground)]">
+                  Key Label / Identifier Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={keyName}
+                  onChange={(e) => setKeyName(e.target.value)}
+                  placeholder="e.g. Primary Gemini 3.1 Flash, Fast OpenAI Backup"
+                  className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] text-[var(--foreground)] text-xs focus:border-indigo-500 outline-none"
+                />
+              </div>
+
+              {/* Provider Selection */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[var(--foreground)]">AI Engine Provider</label>
+                <select
+                  value={keyProvider}
+                  onChange={(e) => {
+                    const p = e.target.value;
+                    setKeyProvider(p);
+                    const defModels = PROVIDER_OPTIONS.find((o) => o.id === p)?.models;
+                    if (defModels && defModels.length > 0) {
+                      setKeyModelName(defModels[0]);
+                    }
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] text-[var(--foreground)] text-xs focus:border-indigo-500 outline-none font-medium"
+                >
+                  {PROVIDER_OPTIONS.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Model Name */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[var(--foreground)]">
+                  Target Model Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={keyModelName}
+                  onChange={(e) => setKeyModelName(e.target.value)}
+                  placeholder="e.g. gemini-3.1-flash-lite, gpt-4o-mini, deepseek-chat"
+                  className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-indigo-500 outline-none"
+                />
+                {/* Model Suggestions */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                  <span className="text-[10px] text-[var(--muted)]">Suggested:</span>
+                  {(PROVIDER_OPTIONS.find((o) => o.id === keyProvider)?.models || []).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setKeyModelName(m)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-mono transition-all ${
+                        keyModelName === m
+                          ? "bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 font-bold"
+                          : "bg-[var(--surface-input)] text-[var(--muted)] hover:text-[var(--foreground)] border border-[var(--border)]"
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* API Key Input */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[var(--foreground)]">
+                  API Key Secret {editingKeyId ? "(Leave empty to keep existing key)" : <span className="text-rose-500">*</span>}
+                </label>
+                <input
+                  type="password"
+                  value={keyApiKey}
+                  onChange={(e) => setKeyApiKey(e.target.value)}
+                  placeholder={editingKeyId ? "•••••••••••• (Unchanged)" : "Paste provider API key here..."}
+                  className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-indigo-500 outline-none"
+                />
+              </div>
+
+              {/* Custom Token Pricing (Optional) */}
+              <div className="p-3.5 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] space-y-2.5">
+                <div>
+                  <span className="text-xs font-semibold text-[var(--foreground)] block">Custom Token Pricing (Optional)</span>
+                  <span className="text-[11px] text-[var(--muted)]">
+                    Override standard rates for cost tracking & analytics. Leave blank to use provider defaults.
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-[var(--muted)]">Input Price / 1M ($ USD)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={keyInputPrice}
+                      onChange={(e) => setKeyInputPrice(e.target.value)}
+                      placeholder="e.g. 0.25"
+                      className="w-full px-3 py-1.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-indigo-500 outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-[var(--muted)]">Output Price / 1M ($ USD)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={keyOutputPrice}
+                      onChange={(e) => setKeyOutputPrice(e.target.value)}
+                      placeholder="e.g. 1.50"
+                      className="w-full px-3 py-1.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-indigo-500 outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Toggle */}
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface-input)] border border-[var(--border)]">
+                <div>
+                  <span className="text-xs font-semibold text-[var(--foreground)] block">Enable for Routing</span>
+                  <span className="text-[11px] text-[var(--muted)]">Inactive keys are bypassed and cannot be assigned to user tiers.</span>
+                </div>
+                <Switch checked={keyIsActive} onChange={setKeyIsActive} />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border)]">
+              <button
+                type="button"
+                onClick={() => setShowKeyModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-input)] transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingKey}
+                onClick={handleSaveKey}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{savingKey ? "Encrypting & Saving..." : editingKeyId ? "Update Configuration" : "Save & Encrypt Key"}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -111,13 +111,15 @@ class AppConfig(Base):
     smtp_password: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     smtp_from_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
-    # Free Tier AI Router
+    # Free Tier AI Router & Dynamic Key Assignment
     free_user_provider: Mapped[str] = mapped_column(String(50), default="gemini", nullable=False)
     free_user_model: Mapped[str] = mapped_column(String(100), default="gemini-3.1-flash-lite", nullable=False)
+    free_ai_key_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
-    # VIP Premium Tier AI Router
+    # VIP Premium Tier AI Router & Dynamic Key Assignment
     vip_user_provider: Mapped[str] = mapped_column(String(50), default="gemini", nullable=False)
     vip_user_model: Mapped[str] = mapped_column(String(100), default="gemini-3.1-flash-lite", nullable=False)
+    vip_ai_key_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False

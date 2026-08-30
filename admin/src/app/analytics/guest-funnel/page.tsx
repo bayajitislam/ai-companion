@@ -13,7 +13,7 @@ import {
   RefreshCw,
   Download,
   AlertTriangle,
-  Zap,
+  RotateCcw,
 } from "lucide-react";
 
 const RANGES = [
@@ -54,13 +54,14 @@ export default function GuestFunnelAnalyticsPage() {
 
   const exportCSV = () => {
     if (!funnelData || !funnelData.trends || funnelData.trends.length === 0) return;
-    const headers = ["Date Label", "Sessions Created", "Chats Started", "Gates Shown", "Signups", "VIP Conversions", "Conversion Rate %"];
+    const headers = ["Date Label", "Sessions Created", "Chats Started", "Gates Shown", "Signups", "Returning Logins", "VIP Conversions", "Conversion Rate %"];
     const rows = funnelData.trends.map((t) => [
       `"${t.date_label}"`,
       t.sessions_created,
       t.chats_started,
       t.gates_shown,
       t.signups,
+      t.returning_logins ?? 0,
       t.vip_conversions,
       t.conversion_rate_pct,
     ]);
@@ -148,8 +149,8 @@ export default function GuestFunnelAnalyticsPage() {
       {/* ─── First-Time Loading Skeleton ─────────────────────────────── */}
       {loading && !funnelData ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {[1, 2, 3, 4, 5].map((i) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
               <div key={i} className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] h-24 animate-pulse" />
             ))}
           </div>
@@ -162,7 +163,7 @@ export default function GuestFunnelAnalyticsPage() {
         <div className={`space-y-6 transition-opacity duration-300 ${loading ? "opacity-75" : "opacity-100"}`}>
           {/* ─── Metric Cards ─────────────────────────────────────────── */}
           {funnelData && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
               <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-medium text-[var(--muted)]">Guest Sessions</span>
@@ -191,14 +192,27 @@ export default function GuestFunnelAnalyticsPage() {
 
               <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-[var(--muted)]">Auth Signups</span>
+                  <span className="text-xs font-medium text-[var(--muted)]">New Signups</span>
                   <UserPlus className="w-4 h-4 text-cyan-500" />
                 </div>
                 <div className="text-2xl font-bold text-cyan-600 dark:text-cyan-400 font-mono">
                   {funnelData.total_signups.toLocaleString()}
                 </div>
                 <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-                  Created account
+                  First-time accounts
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">Returning Logins</span>
+                  <RotateCcw className="w-4 h-4 text-purple-500" />
+                </div>
+                <div className="text-2xl font-bold text-purple-600 dark:text-purple-400 font-mono">
+                  {(funnelData.total_returning_logins ?? 0).toLocaleString()}
+                </div>
+                <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
+                  Re-authenticated
                 </span>
               </div>
 
@@ -217,14 +231,14 @@ export default function GuestFunnelAnalyticsPage() {
 
               <div className="p-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] shadow-xs">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-[var(--muted)]">Overall Conversion</span>
+                  <span className="text-xs font-medium text-[var(--muted)]">Conversion Rate</span>
                   <TrendingUp className="w-4 h-4 text-emerald-500" />
                 </div>
                 <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
                   {funnelData.overall_conversion_rate_pct.toFixed(1)}%
                 </div>
                 <span className="text-[11px] text-[var(--muted-soft)] mt-1 block">
-                  Visitor to Paid VIP
+                  Guest to New Account
                 </span>
               </div>
             </div>
@@ -252,12 +266,13 @@ export default function GuestFunnelAnalyticsPage() {
 
                 <TimeSeriesChart
                   title="Pipeline Volume Trends"
-                  description="Guest trial events progression across the selected time period"
+                  description="Guest trial events and user re-authentications across the selected time period"
                   data={funnelData.trends}
                   series={[
                     { key: "sessions_created", name: "Sessions", color: "#6366f1" },
                     { key: "chats_started", name: "Chats Started", color: "#06b6d4", fillGradient: false },
-                    { key: "signups", name: "Signups", color: "#10b981", fillGradient: false },
+                    { key: "signups", name: "New Signups", color: "#10b981", fillGradient: false },
+                    { key: "returning_logins", name: "Returning Logins", color: "#a855f7", fillGradient: false },
                     { key: "vip_conversions", name: "VIP", color: "#f59e0b", fillGradient: false },
                   ]}
                 />

@@ -128,43 +128,65 @@ MODEL_PRICING: Dict[str, Dict[str, Any]] = {
 
 
 GEMINI_MODEL_ALIASES: Dict[str, str] = {
-    "gemini-1.5-flash": "gemini-3.1-flash-lite",
-    "gemini-1.5-flash-latest": "gemini-3.1-flash-lite",
-    "gemini-2.0-flash": "gemini-3.1-flash-lite",
-    "gemini-2.5-flash": "gemini-3.1-flash-lite",
-    "gemini-3.5-flash": "gemini-3.1-flash-lite",
-    "gemini-3.6-flash": "gemini-3.1-flash-lite",
     "gemini-1.0-pro": "gemini-3.1-flash-lite",
-    "gemini-2.5-pro": "gemini-3.1-flash-lite",
+    "gemini-2.5-flash": "gemini-3.1-flash-lite",
+    "gemini-3.6-flash": "gemini-3.1-flash-lite",
 }
 
 
 def normalize_gemini_model(model_name: str) -> str:
-    """Normalize deprecated or legacy Gemini model names to active working identifiers."""
+    """Normalize deprecated legacy model names while preserving any custom or newly released models."""
     if not model_name or not isinstance(model_name, str):
         return "gemini-3.1-flash-lite"
-    clean_name = model_name.strip().lower()
-    return GEMINI_MODEL_ALIASES.get(clean_name, clean_name or "gemini-3.1-flash-lite")
+    clean_name = model_name.strip()
+    return GEMINI_MODEL_ALIASES.get(clean_name.lower(), clean_name)
 
 
-def calculate_ai_cost_details(model_name: str, input_tokens: int, output_tokens: int) -> Dict[str, Any]:
-    """Calculate exact USD cost and return pricing snapshot metadata for a given AI model."""
-    if not model_name or not isinstance(model_name, str):
-        logger.error("Invalid model name passed to cost calculation.")
-        raise ValueError("Model name must be a non-empty string.")
+# Fallback token pricing defaults (per 1M tokens) when a newly released model is not yet in the table
+DEFAULT_PROVIDER_PRICING: Dict[str, Dict[str, float]] = {
+    "gemini": {"input_per_m": 0.25, "output_per_m": 1.50},
+    "openai": {"input_per_m": 0.15, "output_per_m": 0.60},
+    "deepseek": {"input_per_m": 0.14, "output_per_m": 0.28},
+    "openrouter": {"input_per_m": 0.20, "output_per_m": 0.80},
+    "default": {"input_per_m": 0.25, "output_per_m": 1.00},
+}
 
+
+def calculate_ai_cost_details(
+    model_name: str,
+    input_tokens: int,
+    output_tokens: int,
+    provider: Optional[str] = None,
+    custom_input_price: Optional[float] = None,
+    custom_output_price: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Calculate USD cost with dynamic fallback and custom pricing override for AI models."""
     input_tokens = max(0, int(input_tokens or 0))
     output_tokens = max(0, int(output_tokens or 0))
 
-    # Strip environment decoration like ' (Dev)' for pricing lookup
-    model_key = model_name.lower().split(" (dev)")[0].strip()
-    pricing = MODEL_PRICING.get(model_key)
-    if not pricing or not pricing.get("active", True):
-        logger.error(f"Unknown or inactive AI model '{model_name}' encountered in cost calculation without configured pricing.")
-        raise ValueError(f"Unknown or unpriced AI model '{model_name}'. Cost calculation failed.")
+    if not model_name or not isinstance(model_name, str):
+        model_name = "gemini-3.1-flash-lite"
 
-    in_price = pricing["input_per_m"]
-    out_price = pricing["output_per_m"]
+    # 1. Custom price overrides take highest priority if specified
+    if custom_input_price is not None and custom_output_price is not None and custom_input_price >= 0 and custom_output_price >= 0:
+        in_price = float(custom_input_price)
+        out_price = float(custom_output_price)
+    else:
+        # 2. Check static catalog
+        model_key = model_name.lower().split(" (dev)")[0].strip()
+        pricing = MODEL_PRICING.get(model_key)
+
+        if pricing and pricing.get("active", True):
+            in_price = pricing["input_per_m"]
+            out_price = pricing["output_per_m"]
+        elif provider and provider.lower() in DEFAULT_PROVIDER_PRICING:
+            fallback = DEFAULT_PROVIDER_PRICING[provider.lower()]
+            in_price = fallback["input_per_m"]
+            out_price = fallback["output_per_m"]
+            logger.info(f"Using provider default pricing for unlisted model '{model_name}' (provider: {provider}): ${in_price}/M in, ${out_price}/M out")
+        else:
+            raise ValueError(f"Unknown or unpriced AI model: '{model_name}'. Please configure pricing or specify provider.")
+
     input_cost = (input_tokens / 1_000_000) * in_price
     output_cost = (output_tokens / 1_000_000) * out_price
     cost = round(input_cost + output_cost, 8)
@@ -176,9 +198,23 @@ def calculate_ai_cost_details(model_name: str, input_tokens: int, output_tokens:
     }
 
 
-def calculate_ai_cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
+def calculate_ai_cost(
+    model_name: str,
+    input_tokens: int,
+    output_tokens: int,
+    provider: Optional[str] = None,
+    custom_input_price: Optional[float] = None,
+    custom_output_price: Optional[float] = None,
+) -> float:
     """Calculate exact USD cost for input and output tokens for a given AI model."""
-    details = calculate_ai_cost_details(model_name, input_tokens, output_tokens)
+    details = calculate_ai_cost_details(
+        model_name,
+        input_tokens,
+        output_tokens,
+        provider=provider,
+        custom_input_price=custom_input_price,
+        custom_output_price=custom_output_price,
+    )
     return details["cost_usd"]
 
 
@@ -192,6 +228,9 @@ async def generate_companion_ai_response(
     memory_summary: Optional[str] = None,
     config: Optional[AppConfig] = None,
     max_output_tokens: Optional[int] = None,
+    custom_api_key: Optional[str] = None,
+    custom_input_price: Optional[float] = None,
+    custom_output_price: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Generate companion response using selected Provider (Gemini, OpenAI, DeepSeek, OpenRouter)."""
     provider = (provider or "gemini").lower()
@@ -211,16 +250,17 @@ async def generate_companion_ai_response(
     if config and not config.ai_generation_enabled:
         raise RuntimeError("AI generation is disabled by system administrator.")
 
-    api_key = ""
-    if config:
-        if provider == "gemini":
-            api_key = config.gemini_api_key or ""
-        elif provider == "openai":
-            api_key = config.openai_api_key or ""
-        elif provider == "deepseek":
-            api_key = config.deepseek_api_key or ""
-        elif provider in ["openrouter", "kimi"]:
-            api_key = config.openrouter_api_key or ""
+    api_key = (custom_api_key or "").strip()
+    if not api_key or api_key == SECRET_MASK:
+        if config:
+            if provider == "gemini":
+                api_key = config.gemini_api_key or ""
+            elif provider == "openai":
+                api_key = config.openai_api_key or ""
+            elif provider == "deepseek":
+                api_key = config.deepseek_api_key or ""
+            elif provider in ["openrouter", "kimi"]:
+                api_key = config.openrouter_api_key or ""
 
     # If key is empty or is the SECRET_MASK ("••••••••••••"), fall back to environment settings!
     if not api_key or api_key == SECRET_MASK or api_key.startswith("YOUR_"):
@@ -291,7 +331,14 @@ async def generate_companion_ai_response(
                 out_tokens = max(0, len(response.text) // 4)
                 usage_src = "estimated"
 
-            cost_details = calculate_ai_cost_details(used_model, in_tokens, out_tokens)
+            cost_details = calculate_ai_cost_details(
+                used_model,
+                in_tokens,
+                out_tokens,
+                provider=provider,
+                custom_input_price=custom_input_price,
+                custom_output_price=custom_output_price,
+            )
 
             return {
                 "provider": provider,
@@ -314,7 +361,14 @@ async def generate_companion_ai_response(
                 in_tokens = max(0, (len(user_message) + len(instruction)) // 4)
                 out_tokens = max(0, len(dev_content) // 4)
                 dev_model = f"{model} (Dev)"
-                cost_details = calculate_ai_cost_details(model, in_tokens, out_tokens)
+                cost_details = calculate_ai_cost_details(
+                    model,
+                    in_tokens,
+                    out_tokens,
+                    provider=provider,
+                    custom_input_price=custom_input_price,
+                    custom_output_price=custom_output_price,
+                )
                 return {
                     "provider": provider,
                     "content": dev_content,
@@ -390,7 +444,14 @@ async def generate_companion_ai_response(
                     usage = data.get("usage", {})
                     in_tokens = usage.get("prompt_tokens", (len(user_message) // 4))
                     out_tokens = usage.get("completion_tokens", (len(content) // 4))
-                    cost = calculate_ai_cost(model, in_tokens, out_tokens)
+                    cost_details = calculate_ai_cost_details(
+                        model,
+                        in_tokens,
+                        out_tokens,
+                        provider=provider,
+                        custom_input_price=custom_input_price,
+                        custom_output_price=custom_output_price,
+                    )
 
                     return {
                         "provider": provider,
@@ -399,8 +460,10 @@ async def generate_companion_ai_response(
                         "output_tokens": out_tokens,
                         "tokens_used": in_tokens + out_tokens,
                         "model_used": model,
-                        "estimated_cost_usd": cost,
-                        "cost_usd": cost,
+                        "estimated_cost_usd": cost_details["cost_usd"],
+                        "cost_usd": cost_details["cost_usd"],
+                        "input_price_per_1m": cost_details["input_price_per_1m"],
+                        "output_price_per_1m": cost_details["output_price_per_1m"],
                         "status": "success",
                     }
         except Exception as e:
@@ -427,7 +490,14 @@ async def generate_companion_ai_response(
     dev_content = f"[{model.upper()}] I'm {character_name}! I heard: '{user_message}'. That's really fascinating!"
     in_tokens = (len(user_message) + len(instruction)) // 4
     out_tokens = len(dev_content) // 4
-    cost = calculate_ai_cost(model, in_tokens, out_tokens)
+    cost_details = calculate_ai_cost_details(
+        model,
+        in_tokens,
+        out_tokens,
+        provider=provider,
+        custom_input_price=custom_input_price,
+        custom_output_price=custom_output_price,
+    )
 
     return {
         "provider": provider,
@@ -436,8 +506,10 @@ async def generate_companion_ai_response(
         "output_tokens": out_tokens,
         "tokens_used": in_tokens + out_tokens,
         "model_used": f"{model} (Dev)",
-        "estimated_cost_usd": cost,
-        "cost_usd": cost,
+        "estimated_cost_usd": cost_details["cost_usd"],
+        "cost_usd": cost_details["cost_usd"],
+        "input_price_per_1m": cost_details["input_price_per_1m"],
+        "output_price_per_1m": cost_details["output_price_per_1m"],
         "status": "success",
     }
 
@@ -453,6 +525,9 @@ async def generate_companion_ai_response_stream(
     config: Optional[AppConfig] = None,
     max_output_tokens: Optional[int] = None,
     usage_out: Optional[Dict[str, Any]] = None,
+    custom_api_key: Optional[str] = None,
+    custom_input_price: Optional[float] = None,
+    custom_output_price: Optional[float] = None,
 ) -> AsyncGenerator[str, None]:
     """Yield AI companion response chunks token-by-token using Gemini or OpenAI/DeepSeek API."""
     provider = (provider or "gemini").lower()
@@ -484,20 +559,27 @@ async def generate_companion_ai_response_stream(
     if config and not config.ai_generation_enabled:
         raise RuntimeError("AI generation is disabled by system administrator.")
 
-    api_key = ""
-    if config:
-        if provider == "gemini":
-            api_key = config.gemini_api_key or ""
-        elif provider == "openai":
-            api_key = config.openai_api_key or ""
-        elif provider == "deepseek":
-            api_key = config.deepseek_api_key or ""
-        elif provider in ["openrouter", "kimi"]:
-            api_key = config.openrouter_api_key or ""
+    api_key = (custom_api_key or "").strip()
+    if not api_key or api_key == SECRET_MASK:
+        if config:
+            if provider == "gemini":
+                api_key = config.gemini_api_key or ""
+            elif provider == "openai":
+                api_key = config.openai_api_key or ""
+            elif provider == "deepseek":
+                api_key = config.deepseek_api_key or ""
+            elif provider in ["openrouter", "kimi"]:
+                api_key = config.openrouter_api_key or ""
 
-    if not api_key or api_key == SECRET_MASK or api_key.startswith("YOUR_GEMINI"):
+    if not api_key or api_key == SECRET_MASK or api_key.startswith("YOUR_"):
         if provider == "gemini":
             api_key = settings.GEMINI_API_KEY.strip() if settings.GEMINI_API_KEY else ""
+        elif provider == "openai":
+            api_key = settings.OPENAI_API_KEY.strip() if settings.OPENAI_API_KEY else ""
+        elif provider == "deepseek":
+            api_key = settings.DEEPSEEK_API_KEY.strip() if settings.DEEPSEEK_API_KEY else ""
+        elif provider in ["openrouter", "kimi"]:
+            api_key = settings.OPENROUTER_API_KEY.strip() if settings.OPENROUTER_API_KEY else ""
 
     if provider == "gemini" and api_key and api_key != SECRET_MASK and not api_key.startswith("YOUR_GEMINI"):
         try:
@@ -604,7 +686,14 @@ async def generate_companion_ai_response_stream(
                         else:
                             final_out_tokens = max(0, final_out_tokens)
 
-                        cost_details = calculate_ai_cost_details(used_model, final_in_tokens, final_out_tokens)
+                        cost_details = calculate_ai_cost_details(
+                            used_model,
+                            final_in_tokens,
+                            final_out_tokens,
+                            provider=provider,
+                            custom_input_price=custom_input_price,
+                            custom_output_price=custom_output_price,
+                        )
                         if usage_out is not None:
                             usage_out.update({
                                 "provider": provider,
@@ -638,7 +727,14 @@ async def generate_companion_ai_response_stream(
                 dev_chunk = f"[{model.upper()}] Streamed response to {user_message}"
                 in_tok = max(0, (len(user_message) + len(instruction)) // 4)
                 out_tok = max(0, len(dev_chunk) // 4)
-                cost_details = calculate_ai_cost_details(model, in_tok, out_tok)
+                cost_details = calculate_ai_cost_details(
+                    model,
+                    in_tok,
+                    out_tok,
+                    provider=provider,
+                    custom_input_price=custom_input_price,
+                    custom_output_price=custom_output_price,
+                )
                 if usage_out is not None:
                     usage_out.update({
                         "provider": provider,

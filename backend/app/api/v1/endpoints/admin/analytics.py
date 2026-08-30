@@ -261,7 +261,7 @@ async def get_admin_guest_funnel(
     guests_30d = sum(1 for g in guest_rows if (g.created_at.replace(tzinfo=timezone.utc) if g.created_at.tzinfo is None else g.created_at) >= thirty_days_ago)
     total_replies = sum(g.ai_replies_used or 0 for g in guest_rows)
 
-    # 2. Gate shown count from AnalyticsEvent
+    # 2. Gate shown count and returning user re-authentications from AnalyticsEvent
     gate_stmt = select(func.count(AnalyticsEvent.id)).where(
         AnalyticsEvent.event_name.in_(["guest_gate_shown", "guest_login_gate_shown"]),
         AnalyticsEvent.created_at >= start_window,
@@ -269,6 +269,14 @@ async def get_admin_guest_funnel(
     )
     gates_shown = (await db.execute(gate_stmt)).scalar() or 0
     effective_gates = max(gates_shown, signups)
+
+    returning_stmt = select(AnalyticsEvent.created_at).where(
+        AnalyticsEvent.event_name == "returning_user_logged_in",
+        AnalyticsEvent.created_at >= start_window,
+        AnalyticsEvent.created_at < end_window,
+    )
+    returning_rows = (await db.execute(returning_stmt)).scalars().all()
+    total_returning_logins = len(returning_rows)
 
     # 3. Converted Users Activity & VIP Status
     converted_uids = [g.converted_user_id for g in guest_rows if g.converted_user_id is not None]
@@ -325,6 +333,7 @@ async def get_admin_guest_funnel(
         b_sess = 0
         b_chat = 0
         b_signups = 0
+        b_returning = 0
 
         for g in guest_rows:
             g_dt = g.created_at.replace(tzinfo=timezone.utc) if g.created_at.tzinfo is None else g.created_at
@@ -336,6 +345,11 @@ async def get_admin_guest_funnel(
             if g.converted_user_id is not None:
                 b_signups += 1
 
+        for r_dt in returning_rows:
+            dt = r_dt.replace(tzinfo=timezone.utc) if r_dt.tzinfo is None else r_dt
+            if b_start <= dt < b_end:
+                b_returning += 1
+
         b_conv_rate = round((b_signups / b_sess * 100.0), 2) if b_sess > 0 else 0.0
 
         trends.append(
@@ -346,6 +360,7 @@ async def get_admin_guest_funnel(
                 chats_started=b_chat,
                 gates_shown=max(0, b_chat - b_signups),
                 signups=b_signups,
+                returning_logins=b_returning,
                 vip_conversions=0,
                 conversion_rate_pct=b_conv_rate,
             )
@@ -357,6 +372,7 @@ async def get_admin_guest_funnel(
         total_chats_started=chats_started,
         total_gates_shown=effective_gates,
         total_signups=signups,
+        total_returning_logins=total_returning_logins,
         total_active_users=active_users_count,
         total_vip_conversions=vip_conversions_count,
         overall_conversion_rate_pct=overall_conv_rate,

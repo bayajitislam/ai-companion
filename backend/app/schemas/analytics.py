@@ -167,6 +167,7 @@ class GuestFunnelTrendPoint(BaseModel):
     chats_started: int = 0
     gates_shown: int = 0
     signups: int = 0
+    returning_logins: int = 0
     vip_conversions: int = 0
     conversion_rate_pct: float = 0.0
 
@@ -177,6 +178,7 @@ class AdminGuestFunnelResponse(BaseModel):
     total_chats_started: int = 0
     total_gates_shown: int = 0
     total_signups: int = 0
+    total_returning_logins: int = 0
     total_active_users: int = 0
     total_vip_conversions: int = 0
     overall_conversion_rate_pct: float = 0.0

@@ -15,4 +15,5 @@ from app.models.notification import NotificationCampaign  # noqa
 from app.models.featured_character import HomeFeaturedCharacter  # noqa
 from app.models.banner import PromotionalBanner, BannerEvent  # noqa
 from app.models.impression import UserCharacterImpression  # noqa
+from app.models.ai_key import AIKeyConfig  # noqa
 

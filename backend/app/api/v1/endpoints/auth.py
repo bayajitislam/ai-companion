@@ -268,14 +268,13 @@ async def login(
             select(GuestSession).where(GuestSession.guest_token_hash == token_hash)
         )
         guest_session = sess_res.scalar_one_or_none()
-        if guest_session and not guest_session.converted_user_id:
+        if guest_session:
             now = datetime.now(timezone.utc)
-            guest_session.converted_user_id = user.id
-            guest_session.converted_at = now
-            if not user.signup_guest_session_id:
-                user.signup_guest_session_id = guest_session.id
+            if not guest_session.converted_user_id:
+                guest_session.converted_user_id = user.id
+                guest_session.converted_at = now
             analytics_ev = AnalyticsEvent(
-                event_name="guest_converted_to_registered_user",
+                event_name="returning_user_logged_in",
                 guest_session_id=guest_session.id,
                 user_id=user.id,
                 created_at=now,
@@ -412,7 +411,9 @@ async def google_login(
     first_superuser_email = settings.FIRST_SUPERUSER_EMAIL.strip().lower() if settings.FIRST_SUPERUSER_EMAIL else ""
     is_initial_superuser = (email == first_superuser_email)
 
+    is_new_user = False
     if not user:
+        is_new_user = True
         import secrets
         random_pwd = secrets.token_hex(16)
         user = User(
@@ -444,9 +445,10 @@ async def google_login(
         now = datetime.now(timezone.utc)
         guest_session.converted_user_id = user.id
         guest_session.converted_at = now
+        event_name = "guest_converted_to_registered_user" if is_new_user else "returning_user_logged_in"
         from app.models.guest import AnalyticsEvent
         analytics_ev = AnalyticsEvent(
-            event_name="guest_converted_to_registered_user",
+            event_name=event_name,
             guest_session_id=guest_session.id,
             user_id=user.id,
             created_at=now,
