@@ -116,5 +116,6 @@ class UnifiedUserProfileResponse(BaseModel):
     guest_token: Optional[str] = None
     guest_session_id: Optional[str] = None
     is_converted_guest: bool = False
+    is_google_user: bool = False
 
     model_config = ConfigDict(from_attributes=True)

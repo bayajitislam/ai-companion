@@ -139,6 +139,7 @@ async def get_current_user_profile(
             reset_seconds_remaining=reset_seconds_remaining,
             guest_session_id=str(current_user.signup_guest_session_id) if current_user.signup_guest_session_id else None,
             is_converted_guest=is_converted,
+            is_google_user=current_user.google_id is not None,
         )
 
     # 2. Guest Session Flow

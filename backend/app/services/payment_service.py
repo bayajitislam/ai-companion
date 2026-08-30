@@ -62,9 +62,19 @@ class PaymentService:
         # 2. Validate Product SKU & Determine Expiration Date
         allowed_products = {
             "vip_monthly",
+            "vip-monthly",
             "vip_yearly",
+            "vip-yearly",
             "vip_annual",
+            "vip-annual",
             "vip_subscription",
+            "vip-subscription",
+            "vip_monthly:vip-monthly-plan",
+            "vip_monthly:vip-yearly",
+            "vip_monthly:vip-yearly-plan",
+            "vip-monthly:vip-monthly-plan",
+            "vip-yearly:vip-yearly-plan",
+            "vip-annual:vip-annual-plan",
             "$rc_monthly",
             "$rc_annual",
             "monthly",
@@ -72,7 +82,19 @@ class PaymentService:
             "test_product",
             "rc_test_product",
         }
-        is_valid_product = bool(event.product_id and event.product_id in allowed_products)
+        raw_product_id = str(event.product_id).strip() if event.product_id else ""
+        base_product_id = raw_product_id.split(":")[0].strip() if ":" in raw_product_id else raw_product_id
+        plan_id = raw_product_id.split(":")[1].strip() if ":" in raw_product_id else ""
+
+        is_valid_product = bool(
+            raw_product_id in allowed_products
+            or base_product_id in allowed_products
+            or plan_id in allowed_products
+            or "vip" in raw_product_id.lower()
+            or "monthly" in raw_product_id.lower()
+            or "yearly" in raw_product_id.lower()
+            or "annual" in raw_product_id.lower()
+        )
         if not is_valid_product and event.product_id:
             logger.warning(f"RevenueCat webhook received unknown/unsupported product_id: '{event.product_id}'")
 
