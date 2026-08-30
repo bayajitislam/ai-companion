@@ -92,7 +92,7 @@ export interface AppConfig {
   max_daily_free_messages: number;
   guest_experience_enabled?: boolean;
   guest_ai_replies_limit?: number;
-  guest_avatar_url?: string;
+  guest_avatar_url?: string | null;
   interstitial_ad_frequency?: number;
   rewarded_ad_bonus_messages?: number;
   rewarded_ads_enabled?: boolean;

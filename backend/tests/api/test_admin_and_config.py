@@ -184,3 +184,58 @@ async def test_admin_toggle_daily_streak_banner_persists(client: AsyncClient, db
     pub_res = await client.get("/api/v1/config")
     assert pub_res.status_code == 200
     assert pub_res.json()["daily_streak_banner_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_admin_guest_avatar_and_admob_rewarded_persist(client: AsyncClient, db_session):
+    """Verify guest_avatar_url, ad_rewarded_unit_id, and interstitial_ad_frequency roundtrip via admin API."""
+    admin = User(
+        email="avatar_admob_admin@example.com",
+        hashed_password="pw",
+        is_active=True,
+        is_verified=True,
+        is_superuser=True,
+    )
+    db_session.add(admin)
+    await db_session.commit()
+    await db_session.refresh(admin)
+
+    token = create_access_token(subject=admin.id)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Update guest avatar, rewarded ad unit id, and interstitial frequency
+    payload = {
+        "guest_avatar_url": "https://res.cloudinary.com/demo/image/upload/sample.jpg",
+        "ad_rewarded_unit_id": "ca-app-pub-3940256099942544/5224354917",
+        "interstitial_ad_frequency": 7,
+        "guest_experience_enabled": True,
+        "rewarded_ad_bonus_messages": 8,
+    }
+    put_res = await client.put(
+        "/api/v1/admin/config",
+        json=payload,
+        headers=headers,
+    )
+    assert put_res.status_code == 200
+    data = put_res.json()
+    assert data["guest_avatar_url"] == "https://res.cloudinary.com/demo/image/upload/sample.jpg"
+    assert data["ad_rewarded_unit_id"] == "ca-app-pub-3940256099942544/5224354917"
+    assert data["interstitial_ad_frequency"] == 7
+    assert data["rewarded_ad_bonus_messages"] == 8
+
+    # 2. GET /admin/config verifies masked response preserves all non-secret fields
+    get_res = await client.get("/api/v1/admin/config", headers=headers)
+    assert get_res.status_code == 200
+    get_data = get_res.json()
+    assert get_data["guest_avatar_url"] == "https://res.cloudinary.com/demo/image/upload/sample.jpg"
+    assert get_data["ad_rewarded_unit_id"] == "ca-app-pub-3940256099942544/5224354917"
+    assert get_data["interstitial_ad_frequency"] == 7
+    assert get_data["rewarded_ad_bonus_messages"] == 8
+
+    # 3. GET /config (public) also reflects the updated config
+    pub_res = await client.get("/api/v1/config")
+    assert pub_res.status_code == 200
+    pub_data = pub_res.json()
+    assert pub_data["guest_avatar_url"] == "https://res.cloudinary.com/demo/image/upload/sample.jpg"
+    assert pub_data["ad_rewarded_unit_id"] == "ca-app-pub-3940256099942544/5224354917"
+

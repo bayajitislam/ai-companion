@@ -42,7 +42,10 @@ def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
         ad_interstitial_unit_id=config.ad_interstitial_unit_id,
         ad_rewarded_unit_id=config.ad_rewarded_unit_id,
         max_daily_free_messages=config.max_daily_free_messages,
+        guest_experience_enabled=config.guest_experience_enabled,
         guest_ai_replies_limit=config.guest_ai_replies_limit,
+        guest_avatar_url=config.guest_avatar_url,
+        interstitial_ad_frequency=config.interstitial_ad_frequency,
         rewarded_ad_bonus_messages=config.rewarded_ad_bonus_messages,
         rewarded_ads_enabled=config.rewarded_ads_enabled,
         vip_limits_enabled=config.vip_limits_enabled,
@@ -75,8 +78,17 @@ def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
         # Model routing — from DB (admin-configurable)
         free_user_provider=config.free_user_provider,
         free_user_model=config.free_user_model,
+        free_ai_key_id=config.free_ai_key_id,
         vip_user_provider=config.vip_user_provider,
         vip_user_model=config.vip_user_model,
+        vip_ai_key_id=config.vip_ai_key_id,
+        # Home & Banner Controls
+        home_featured_characters_enabled=config.home_featured_characters_enabled,
+        home_recommendations_enabled=config.home_recommendations_enabled,
+        home_exploration_pct=config.home_exploration_pct,
+        home_recently_shown_cooldown_hours=config.home_recently_shown_cooldown_hours,
+        promotional_banners_enabled=config.promotional_banners_enabled,
+        banner_placement_frequency=config.banner_placement_frequency,
         updated_at=config.updated_at,
     )
 

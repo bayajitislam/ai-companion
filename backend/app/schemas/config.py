@@ -10,8 +10,6 @@ class AppConfigBase(BaseModel):
     ad_interstitial_unit_id: str = ""
     ad_rewarded_unit_id: str = ""
     max_daily_free_messages: int = 50
-    guest_ai_replies_limit: int = 1
-    guest_avatar_url: Optional[str] = None
     rewarded_ad_bonus_messages: int = 5
     rewarded_ads_enabled: bool = True
     vip_limits_enabled: bool = True
@@ -19,6 +17,7 @@ class AppConfigBase(BaseModel):
     maintenance_mode: bool = False
     daily_streak_banner_enabled: bool = True
     guest_experience_enabled: bool = True
+    guest_ai_replies_limit: int = 1
     guest_avatar_url: Optional[str] = None
     interstitial_ad_frequency: int = 10
     ai_generation_enabled: bool = True
@@ -39,6 +38,16 @@ class AppConfigBase(BaseModel):
     vip_user_provider: str = "gemini"
     vip_user_model: str = "gemini-3.1-flash-lite"
     vip_ai_key_id: Optional[int] = None
+
+    # Home Recommendation & Feature Controls
+    home_featured_characters_enabled: bool = True
+    home_recommendations_enabled: bool = True
+    home_exploration_pct: int = 20
+    home_recently_shown_cooldown_hours: int = 24
+
+    # Promotional Banner Controls
+    promotional_banners_enabled: bool = True
+    banner_placement_frequency: int = 4
 
     updated_at: datetime
 

@@ -192,7 +192,7 @@ export default function ConfigPage() {
       max_daily_free_messages: Number(maxFreeMsgs),
       guest_experience_enabled: guestExperienceEnabled,
       guest_ai_replies_limit: Number(guestAiRepliesLimit),
-      guest_avatar_url: guestAvatarUrl || undefined,
+      guest_avatar_url: guestAvatarUrl.trim() ? guestAvatarUrl.trim() : null,
       rewarded_ad_bonus_messages: Number(rewardedAdBonusMsgs),
       rewarded_ads_enabled: rewardedAdsEnabled,
       vip_limits_enabled: vipLimitsEnabled,
@@ -1067,7 +1067,7 @@ export default function ConfigPage() {
                         daily_streak_banner_enabled: dailyStreakBannerEnabled,
                         guest_experience_enabled: guestExperienceEnabled,
                         guest_ai_replies_limit: Number(guestAiRepliesLimit),
-                        guest_avatar_url: guestAvatarUrl || undefined,
+                        guest_avatar_url: guestAvatarUrl.trim() ? guestAvatarUrl.trim() : null,
                       },
                       "Guest & Retention"
                     )
