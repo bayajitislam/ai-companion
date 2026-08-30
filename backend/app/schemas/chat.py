@@ -17,6 +17,7 @@ class ConversationResponse(BaseModel):
     title: Optional[str] = None
     character: Optional[CharacterResponse] = None
     is_archived: bool = False
+    last_message: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

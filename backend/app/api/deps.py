@@ -71,7 +71,7 @@ async def get_current_auth_context(
     if token_data.is_guest or payload.get("is_guest") is True:
         try:
             guest_id = uuid.UUID(token_data.sub)
-        except ValueError:
+        except (ValueError, TypeError):
             guest_id = None
 
         guest_session = None
@@ -89,7 +89,7 @@ async def get_current_auth_context(
     # 2. Handle Registered User JWT Token
     try:
         user_id = uuid.UUID(token_data.sub)
-    except ValueError:
+    except (ValueError, TypeError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid user ID format",
@@ -100,11 +100,10 @@ async def get_current_auth_context(
     user = result.scalar_one_or_none()
 
     if not user:
-        return AuthContext(
-            is_guest=True,
-            user=None,
-            guest_session=None,
-            role_tier="guest",
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account not found or session has expired.",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     if not user.is_active:

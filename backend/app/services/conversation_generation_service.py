@@ -693,6 +693,25 @@ class ConversationGenerationService:
             f"model={assistant_msg.model_used} tokens={tot_tokens} cost={cost}"
         )
 
+        # 11. Evaluate Ad Eligibility (for registered users)
+        show_interstitial = False
+        ad_unit = ""
+        if not auth_context.is_guest and auth_context.user:
+            user_msg_count_res = await db.execute(
+                select(func.count(Message.id))
+                .join(Conversation, Message.conversation_id == Conversation.id)
+                .where(Conversation.user_id == auth_context.user.id, Message.sender == "user")
+            )
+            user_msg_count = user_msg_count_res.scalar() or 0
+            from app.core.ad_policy import AdEligibilityPolicy
+            ad_eval = AdEligibilityPolicy.evaluate_interstitial(
+                user_message_count=user_msg_count,
+                user=auth_context.user,
+                config=config,
+            )
+            show_interstitial = ad_eval["show_ad"]
+            ad_unit = ad_eval["ad_unit_id"]
+
         if usage_out is not None:
             usage_out.update({
                 "generation_id": str(gen_id),
@@ -706,5 +725,7 @@ class ConversationGenerationService:
                 "cost_usd": cost,
                 "input_price_per_1m": in_price_1m,
                 "output_price_per_1m": out_price_1m,
+                "show_interstitial_ad": show_interstitial,
+                "ad_unit_id": ad_unit,
                 "status": "success",
             })

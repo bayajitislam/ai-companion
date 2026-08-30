@@ -63,19 +63,21 @@ async def sync_subscription(
         )
 
     try:
-        await PaymentService.sync_user_subscription(db, auth_context.user, request)
+        tx = await PaymentService.sync_user_subscription(db, auth_context.user, request)
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
 
+    sub_status = "ACTIVE" if auth_context.user.is_premium else ("PENDING_VERIFICATION" if tx is None else "EXPIRED")
+
     return SubscriptionStatusResponse(
         is_premium=auth_context.user.is_premium,
         role_tier="premium" if auth_context.user.is_premium else "regular",
         premium_until=auth_context.user.premium_until,
         active_product_id=request.product_id,
-        status="ACTIVE" if auth_context.user.is_premium else "EXPIRED",
+        status=sub_status,
     )
 
 

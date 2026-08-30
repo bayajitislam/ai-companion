@@ -2,8 +2,8 @@ import json
 import random
 import uuid
 from datetime import datetime, timezone
-from typing import Any, List
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Any, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,9 +75,12 @@ def resolve_formatted_greeting(character: Character, auth_context: AuthContext) 
 
 
 
-def to_conversation_response(conv: Conversation) -> ConversationResponse:
+def to_conversation_response(conv: Conversation, last_message: Optional[str] = None) -> ConversationResponse:
     """Format conversation response with accurate is_archived status based on companion lifecycle."""
     is_archived = conv.character is None or not conv.character.is_active
+    msg = last_message
+    if msg is None and "messages" in conv.__dict__ and conv.messages:
+        msg = conv.messages[-1].content
     return ConversationResponse(
         id=conv.id,
         user_id=conv.user_id,
@@ -85,6 +88,7 @@ def to_conversation_response(conv: Conversation) -> ConversationResponse:
         title=conv.title,
         character=conv.character,
         is_archived=is_archived,
+        last_message=msg,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
     )
@@ -194,7 +198,10 @@ async def create_conversation(
 
     result = await db.execute(
         select(Conversation)
-        .options(selectinload(Conversation.character))
+        .options(
+            selectinload(Conversation.character),
+            selectinload(Conversation.messages),
+        )
         .where(Conversation.id == conv.id)
     )
     return to_conversation_response(result.scalar_one())
@@ -210,7 +217,10 @@ async def list_conversations(
 
     result = await db.execute(
         select(Conversation)
-        .options(selectinload(Conversation.character))
+        .options(
+            selectinload(Conversation.character),
+            selectinload(Conversation.messages),
+        )
         .where(Conversation.user_id == user_id_val)
         .order_by(Conversation.updated_at.desc())
     )
@@ -228,7 +238,10 @@ async def get_conversation(
 
     result = await db.execute(
         select(Conversation)
-        .options(selectinload(Conversation.character))
+        .options(
+            selectinload(Conversation.character),
+            selectinload(Conversation.messages),
+        )
         .where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
     )
     conv = result.scalar_one_or_none()
@@ -242,10 +255,12 @@ async def get_conversation(
 @router.get("/{conversation_id}/messages", response_model=List[MessageResponse])
 async def list_messages(
     conversation_id: uuid.UUID,
+    limit: Optional[int] = Query(None, ge=1, le=100, description="Max messages to return"),
+    before_created_at: Optional[datetime] = Query(None, description="Cursor timestamp for fetching older messages"),
     db: AsyncSession = Depends(get_db),
     auth_context: AuthContext = Depends(get_current_auth_context),
 ) -> Any:
-    """Fetch message history for a conversation."""
+    """Fetch message history for a conversation with optional cursor pagination."""
     user_id_val = auth_context.guest_session.id if auth_context.is_guest else auth_context.user.id
 
     result = await db.execute(
@@ -257,11 +272,17 @@ async def list_messages(
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
         )
 
-    msg_result = await db.execute(
-        select(Message)
-        .where(Message.conversation_id == conversation_id)
-        .order_by(Message.created_at.asc())
-    )
+    stmt = select(Message).where(Message.conversation_id == conversation_id)
+    if before_created_at:
+        stmt = stmt.where(Message.created_at < before_created_at)
+
+    if limit:
+        stmt = stmt.order_by(Message.created_at.desc()).limit(limit)
+        msg_result = await db.execute(stmt)
+        return list(reversed(msg_result.scalars().all()))
+
+    stmt = stmt.order_by(Message.created_at.asc())
+    msg_result = await db.execute(stmt)
     return msg_result.scalars().all()
 
 

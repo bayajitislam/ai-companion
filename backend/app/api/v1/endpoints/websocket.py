@@ -153,6 +153,8 @@ async def websocket_chat_endpoint(
                         "message_id": usage_out.get("message_id", ""),
                         "full_content": usage_out.get("full_content", ""),
                         "tokens_used": usage_out.get("tokens_used", 0),
+                        "show_interstitial_ad": usage_out.get("show_interstitial_ad", False),
+                        "ad_unit_id": usage_out.get("ad_unit_id"),
                     }
                 )
     except WebSocketDisconnect:

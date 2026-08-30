@@ -17,6 +17,7 @@ class Message(Base):
 
     __table_args__ = (
         Index("ix_messages_created_at", "created_at"),
+        Index("ix_messages_conv_created", "conversation_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
