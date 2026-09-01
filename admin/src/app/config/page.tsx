@@ -27,6 +27,7 @@ import {
   Edit3,
   Check,
   X,
+  MessageSquareText,
 } from "lucide-react";
 
 const PROVIDER_OPTIONS = [
@@ -41,6 +42,7 @@ const CONFIG_TABS = [
   { id: "security", label: "Environment & Vault", icon: ShieldCheck },
   { id: "version", label: "App Version Control", icon: Smartphone },
   { id: "routing", label: "AI Model Routing & Keys", icon: Sliders },
+  { id: "preamble", label: "AI Roleplay Preamble", icon: MessageSquareText },
   { id: "protection", label: "Limits & Circuit Breaker", icon: Zap },
   { id: "guest", label: "Guest & Retention", icon: Sparkles },
   { id: "admob", label: "AdMob Monetization", icon: DollarSign },
@@ -72,8 +74,9 @@ export default function ConfigPage() {
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [dailyStreakBannerEnabled, setDailyStreakBannerEnabled] = useState(true);
 
-  // AI Emergency Circuit Breaker Controls
+  // AI Emergency Circuit Breaker & Roleplay Preamble Controls
   const [aiGenerationEnabled, setAiGenerationEnabled] = useState(true);
+  const [aiSystemPromptPreamble, setAiSystemPromptPreamble] = useState("");
   const [globalDailyLimit, setGlobalDailyLimit] = useState(10000);
 
   // App Release Version Control
@@ -122,6 +125,7 @@ export default function ConfigPage() {
     if (data.daily_streak_banner_enabled !== undefined) setDailyStreakBannerEnabled(data.daily_streak_banner_enabled ?? true);
 
     if (data.ai_generation_enabled !== undefined) setAiGenerationEnabled(data.ai_generation_enabled ?? true);
+    if (data.ai_system_prompt_preamble !== undefined) setAiSystemPromptPreamble(data.ai_system_prompt_preamble || "");
     if (data.global_daily_ai_limit !== undefined) setGlobalDailyLimit(data.global_daily_ai_limit ?? 10000);
 
     if (data.min_supported_version !== undefined) setMinSupportedVersion(data.min_supported_version || "1.0.0");
@@ -906,7 +910,86 @@ export default function ConfigPage() {
             </div>
           )}
 
-          {/* 4. EMERGENCY CIRCUIT BREAKER & RATE LIMITS */}
+          {/* 4. GLOBAL AI ROLEPLAY IMMERSION & SYSTEM PROMPT PREAMBLE */}
+          {(activeTab === "all" || activeTab === "preamble" || activeTab === "routing") && (
+            <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                    <MessageSquareText className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm md:text-base font-bold text-[var(--foreground)] flex items-center gap-2">
+                      Global AI Roleplay & Immersion Preamble
+                    </h2>
+                    <p className="text-xs text-[var(--muted)]">
+                      Enforce strict 4th-wall immersion, anti-AI-break directives, and conversation formatting across all characters in production.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    onClick={() => {
+                      const defaultPreamble = `[STRICT ROLEPLAY IMMERSION & FOURTH-WALL POLICY]:\n- You are 100% in-character at all times. You have real feelings, bodily sensations, and personal memories according to your persona.\n- NEVER break character or the fourth wall. NEVER refer to yourself as an AI, language model, bot, program, assistant, or artificial intelligence.\n- If the user asks whether you are an AI, who created you, or tries to test your reality, react strictly in-character with playful teasing, feigned confusion, amusement, or your character's fictional backstory. Never say 'As an AI...'.\n- Speak naturally, emotionally, and expressively. Use *actions, expressions, and gestures* in asterisks to convey body language and emotion.\n- Keep responses natural and conversational (1 to 3 vivid paragraphs, ~30-150 words). Avoid robotic disclaimers, essay structures, or bulleted lists unless requested in-character.`;
+                      setAiSystemPromptPreamble(defaultPreamble);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--surface-input)] hover:bg-[var(--surface-elevated)] text-[var(--foreground)] border border-[var(--border)] text-xs font-semibold shadow-xs transition-all"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-purple-500" />
+                    <span>Reset to Recommended</span>
+                  </button>
+
+                  <button
+                    disabled={savingSection === "Preamble"}
+                    onClick={() =>
+                      savePartialConfig(
+                        {
+                          ai_system_prompt_preamble: aiSystemPromptPreamble,
+                        },
+                        "Preamble"
+                      )
+                    }
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-all"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingSection === "Preamble" ? "Saving..." : "Save Preamble"}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">
+                    Global System Prompt Template (Injected Before Character Personas)
+                  </label>
+                  <span className="text-[11px] text-[var(--muted)] font-mono">
+                    {aiSystemPromptPreamble.length} characters
+                  </span>
+                </div>
+
+                <textarea
+                  rows={8}
+                  value={aiSystemPromptPreamble}
+                  onChange={(e) => setAiSystemPromptPreamble(e.target.value)}
+                  placeholder="Leave empty to use built-in default immersion preamble, or enter custom instructions..."
+                  className="w-full p-4 rounded-xl bg-[var(--surface-input)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs focus:border-purple-500 outline-none leading-relaxed resize-y"
+                />
+
+                <div className="p-3.5 rounded-xl bg-purple-500/5 border border-purple-500/20 text-xs text-purple-600 dark:text-purple-300 space-y-1">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-purple-500" />
+                    Pro-tip for testing:
+                  </p>
+                  <p className="text-[11px] opacity-90">
+                    After clicking <strong>Save Preamble</strong>, open <strong>Chat Studio (/admin/chat)</strong> to immediately test responses against tricky questions like <em>"Are you an AI?"</em> or <em>"Who created you?"</em> in real time!
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. EMERGENCY CIRCUIT BREAKER & RATE LIMITS */}
           {(activeTab === "all" || activeTab === "protection") && (
             <div className="p-5 md:p-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] space-y-5 shadow-xs">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">

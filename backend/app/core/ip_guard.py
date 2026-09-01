@@ -1,34 +1,37 @@
 import time
-from typing import Set
-from fastapi import Request
+from typing import Set, Union
+from fastapi import Request, WebSocket
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import HTTPConnection
 from sqlalchemy import select
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.banned_ip import BannedIP
 
 
-def get_real_client_ip(request: Request) -> str:
+def get_real_client_ip(request: Union[Request, WebSocket, HTTPConnection]) -> str:
     """Extract real client IP address securely.
 
     Only trusts `X-Forwarded-For` or `CF-Connecting-IP` headers if the direct peer
     connection (`request.client.host`) is in `settings.TRUSTED_PROXIES` or `settings.TRUST_ALL_PROXIES` is True.
     """
-    direct_ip = request.client.host if request.client else "127.0.0.1"
+    client_obj = getattr(request, "client", None)
+    direct_ip = client_obj.host if client_obj and hasattr(client_obj, "host") else "127.0.0.1"
 
     # If direct connection is NOT from a trusted reverse proxy, ignore client-supplied headers!
     trusted_proxies = set(settings.TRUSTED_PROXIES) | {"127.0.0.1", "::1", "testclient"}
     if not settings.TRUST_ALL_PROXIES and direct_ip not in trusted_proxies:
         return direct_ip
 
+    headers = getattr(request, "headers", {})
     # Check Cloudflare header first if present from a trusted proxy
-    cf_ip = request.headers.get("CF-Connecting-IP")
+    cf_ip = headers.get("CF-Connecting-IP") if hasattr(headers, "get") else None
     if cf_ip and cf_ip.strip():
         return cf_ip.strip()
 
     # Check X-Forwarded-For header
-    forwarded_for = request.headers.get("X-Forwarded-For")
+    forwarded_for = headers.get("X-Forwarded-For") if hasattr(headers, "get") else None
     if forwarded_for:
         # X-Forwarded-For format: client, proxy1, proxy2
         # Extract the leftmost IP representing the client

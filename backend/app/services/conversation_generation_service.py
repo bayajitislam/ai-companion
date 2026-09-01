@@ -481,7 +481,48 @@ class ConversationGenerationService:
         if config:
             await check_global_ai_capacity(db, config)
 
-        # 5. Short-Term Sliding-Window Rate Limit Check (5 attempts / 60s for auth, 3 attempts / 60s for guest)
+        # 5. Idempotency Check (Client Retry Protection)
+        if idempotency_key:
+            existing_user_msg = (
+                await db.execute(
+                    select(Message).where(
+                        Message.conversation_id == conv.id,
+                        Message.idempotency_key == idempotency_key,
+                        Message.sender == "user",
+                    )
+                )
+            ).scalar_one_or_none()
+
+            if existing_user_msg:
+                existing_assistant_msg = (
+                    await db.execute(
+                        select(Message)
+                        .where(
+                            Message.conversation_id == conv.id,
+                            Message.created_at >= existing_user_msg.created_at,
+                            Message.sender == "assistant",
+                        )
+                        .order_by(Message.created_at.asc())
+                    )
+                ).scalars().first()
+
+                if existing_assistant_msg:
+                    logger.info(f"generation_idempotent_hit_stream generation_id={gen_id} idempotency_key={idempotency_key}")
+                    yield existing_assistant_msg.content
+                    if usage_out is not None:
+                        usage_out.update({
+                            "generation_id": str(existing_assistant_msg.generation_id or gen_id),
+                            "message_id": str(existing_assistant_msg.id),
+                            "full_content": existing_assistant_msg.content,
+                            "tokens_used": existing_assistant_msg.tokens_used,
+                            "cost_usd": existing_assistant_msg.cost_usd,
+                            "provider": existing_assistant_msg.provider or "cached",
+                            "model_used": existing_assistant_msg.model_used or "cached",
+                            "status": "success",
+                        })
+                    return
+
+        # 6. Short-Term Sliding-Window Rate Limit Check (5 attempts / 60s for auth, 3 attempts / 60s for guest)
         rate_entity_key = f"guest:{user_id_val}" if auth_context.is_guest else f"user:{user_id_val}"
         max_rate_attempts = 3 if auth_context.is_guest else 5
         allowed, retry_after = await GenerationRateLimiter.check_and_record(rate_entity_key, max_rate_attempts, 60)
@@ -496,7 +537,7 @@ class ConversationGenerationService:
                 },
             )
 
-        # 6. Active Concurrency Check (Max 2 for auth users, 1 for guests)
+        # 7. Active Concurrency Check (Max 2 for auth users, 1 for guests)
         max_concurrency = 1 if auth_context.is_guest else 2
         concurrency_acquired = await GenerationConcurrencyManager.acquire(rate_entity_key, max_concurrency)
         if not concurrency_acquired:
@@ -510,7 +551,7 @@ class ConversationGenerationService:
                 },
             )
 
-        # 7. Quota Check & Atomic Row Reservation (Guest vs User)
+        # 8. Quota Check & Atomic Row Reservation (Guest vs User)
         user_msg_reserved = False
         user_msg = Message(
             conversation_id=conv.id,

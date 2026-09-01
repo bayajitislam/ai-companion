@@ -18,6 +18,7 @@ class AppConfig(Base):
     # AI Emergency Kill Switch & Global Limits
     ai_generation_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     global_daily_ai_limit: Mapped[int] = mapped_column(Integer, default=10000, nullable=False)
+    ai_system_prompt_preamble: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # App Release Version Control (Soft & Hard Updates)
     min_supported_version: Mapped[str] = mapped_column(String(50), default="1.0.0", nullable=False)

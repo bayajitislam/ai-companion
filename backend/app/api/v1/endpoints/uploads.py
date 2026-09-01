@@ -11,6 +11,25 @@ from app.services.cdn_service import upload_avatar_to_cdn, upload_media_to_cdn
 router = APIRouter()
 
 
+def validate_image_magic_bytes(file_bytes: bytes) -> bool:
+    """Inspect header bytes to ensure payload is a valid PNG, JPEG, GIF, or WEBP image."""
+    if len(file_bytes) < 12:
+        return False
+    # PNG: \x89PNG\r\n\x1a\n
+    if file_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return True
+    # JPEG: \xff\xd8\xff
+    if file_bytes.startswith(b"\xff\xd8\xff"):
+        return True
+    # GIF: GIF87a or GIF89a
+    if file_bytes.startswith(b"GIF87a") or file_bytes.startswith(b"GIF89a"):
+        return True
+    # WEBP: RIFF....WEBP
+    if file_bytes.startswith(b"RIFF") and file_bytes[8:12] == b"WEBP":
+        return True
+    return False
+
+
 @router.post("/avatar")
 async def upload_character_avatar(
     file: UploadFile = File(...),
@@ -30,6 +49,13 @@ async def upload_character_avatar(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="File size exceeds maximum 10MB limit.",
+        )
+
+    if not validate_image_magic_bytes(file_bytes):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image payload. File content does not match allowed image signatures (PNG, JPEG, WEBP, GIF).",
+            headers={"X-Error-Code": "INVALID_IMAGE_PAYLOAD"},
         )
 
     result = await db.execute(select(AppConfig).where(AppConfig.id == 1))
@@ -64,6 +90,13 @@ async def upload_banner_media(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="File size exceeds maximum 10MB limit.",
+        )
+
+    if not validate_image_magic_bytes(file_bytes):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image payload. File content does not match allowed image signatures (PNG, JPEG, WEBP, GIF).",
+            headers={"X-Error-Code": "INVALID_IMAGE_PAYLOAD"},
         )
 
     result = await db.execute(select(AppConfig).where(AppConfig.id == 1))

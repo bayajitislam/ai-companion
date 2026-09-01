@@ -275,3 +275,29 @@ async def test_websocket_message_rate_limiting_cooldown(db_session):
     error_frames = [f for f in mock_ws.sent if f.get("type") == "error"]
     assert len(error_frames) >= 1
     assert "Please wait" in error_frames[0]["message"]
+
+
+@pytest.mark.asyncio
+async def test_websocket_banned_ip_rejected(db_session):
+    """Verify WebSocket connection is immediately closed without accepting if client IP is banned."""
+    from app.core.ip_guard import IPGuardMiddleware
+
+    banned_ip = "198.51.100.88"
+    IPGuardMiddleware._banned_ips.add(banned_ip)
+
+    class MockBannedWebSocket(MockWebSocket):
+        def __init__(self):
+            super().__init__([])
+            self.client = type("Client", (), {"host": banned_ip})()
+
+    mock_ws = MockBannedWebSocket()
+    try:
+        await websocket_chat_endpoint(
+            websocket=mock_ws,  # type: ignore
+            conversation_id=uuid.uuid4(),
+            db=db_session,
+        )
+        assert mock_ws.accepted is False
+        assert mock_ws.closed is True
+    finally:
+        IPGuardMiddleware._banned_ips.remove(banned_ip)

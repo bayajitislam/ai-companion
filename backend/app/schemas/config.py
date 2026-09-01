@@ -21,6 +21,7 @@ class AppConfigBase(BaseModel):
     guest_avatar_url: Optional[str] = None
     interstitial_ad_frequency: int = 10
     ai_generation_enabled: bool = True
+    ai_system_prompt_preamble: Optional[str] = None
 
     # App Release Version Control (Soft & Hard Updates)
     min_supported_version: str = "1.0.0"
@@ -108,6 +109,7 @@ class AppConfigUpdate(BaseModel):
     maintenance_mode: Optional[bool] = None
     daily_streak_banner_enabled: Optional[bool] = None
     ai_generation_enabled: Optional[bool] = None
+    ai_system_prompt_preamble: Optional[str] = None
     global_daily_ai_limit: Optional[int] = Field(None, ge=1)
 
     min_supported_version: Optional[str] = None

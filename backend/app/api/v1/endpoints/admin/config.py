@@ -178,6 +178,7 @@ async def update_app_config(
         "maintenance_mode",
         "daily_streak_banner_enabled",
         "ai_generation_enabled",
+        "ai_system_prompt_preamble",
         "global_daily_ai_limit",
         "min_supported_version",
         "latest_version",

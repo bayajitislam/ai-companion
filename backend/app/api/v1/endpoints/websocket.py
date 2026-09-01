@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import AuthContext, get_db, get_system_config
 from app.core.config import settings
+from app.core.ip_guard import IPGuardMiddleware, get_real_client_ip
 from app.models.guest import GuestSession
 from app.models.user import User
 from app.schemas.token import TokenPayload
@@ -45,8 +46,18 @@ async def get_ws_auth_context(token: Optional[str], db: AsyncSession) -> Optiona
         user_id = uuid.UUID(token_data.sub)
         result = await db.execute(select(User).where(User.id == user_id))
         user = result.scalar_one_or_none()
-        if not user or not user.is_active:
+        if not user or not user.is_active or user.deletion_scheduled_at is not None:
             return None
+
+        # Real-time VIP expiration check & auto-downgrade
+        now = datetime.now(timezone.utc)
+        if user.is_premium and user.premium_until and user.premium_until < now:
+            user.is_premium = False
+            user.premium_until = None
+            db.add(user)
+            await db.commit()
+            await db.refresh(user)
+
         return AuthContext(is_guest=False, user=user, role_tier="premium" if user.is_premium else "regular")
     except Exception:
         return None
@@ -63,6 +74,12 @@ async def websocket_chat_endpoint(
     Authentication is done via in-band auth frame only:
     Client must send {"type": "auth", "token": "<jwt>"} as the first message after connecting.
     """
+    # Enforce IP ban check on incoming WebSocket connection
+    client_ip = get_real_client_ip(websocket)
+    if client_ip in IPGuardMiddleware._banned_ips:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     await websocket.accept()
 
     auth_context: Optional[AuthContext] = None

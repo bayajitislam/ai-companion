@@ -35,8 +35,12 @@ async def schedule_guest_followup_notification(guest_session_id: uuid.UUID, dela
     """Wait 5 minutes and send a push notification if the guest has not yet registered an account."""
     if getattr(settings, "ENVIRONMENT", "").lower() in ["testing", "test"]:
         return
-    if delay_seconds > 0:
-        await asyncio.sleep(delay_seconds)
+    try:
+        if delay_seconds > 0:
+            await asyncio.sleep(delay_seconds)
+    except asyncio.CancelledError:
+        return
+
     async with AsyncSessionLocal() as db:
         try:
             sess_res = await db.execute(select(GuestSession).where(GuestSession.id == guest_session_id))
@@ -63,6 +67,8 @@ async def schedule_guest_followup_notification(guest_session_id: uuid.UUID, dela
             )
             if sent:
                 logger.info(f"[GUEST PUSH SUCCESS] 5-min follow-up notification dispatched to guest {guest_session_id}.")
+        except asyncio.CancelledError:
+            return
         except Exception as e:
             logger.error(f"[GUEST PUSH ERROR] Error sending 5-min guest notification: {e}")
 

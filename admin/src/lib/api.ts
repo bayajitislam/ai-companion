@@ -103,6 +103,7 @@ export interface AppConfig {
 
   // AI Emergency Controls
   ai_generation_enabled?: boolean;
+  ai_system_prompt_preamble?: string | null;
   global_daily_ai_limit?: number;
 
   // App Release Version Control (Soft & Hard Updates)

@@ -217,14 +217,42 @@ async def list_conversations(
 
     result = await db.execute(
         select(Conversation)
-        .options(
-            selectinload(Conversation.character),
-            selectinload(Conversation.messages),
-        )
+        .options(selectinload(Conversation.character))
         .where(Conversation.user_id == user_id_val)
         .order_by(Conversation.updated_at.desc())
     )
-    return [to_conversation_response(c) for c in result.scalars().all()]
+    conversations = result.scalars().all()
+    if not conversations:
+        return []
+
+    conv_ids = [c.id for c in conversations]
+    latest_msg_map: dict = {}
+
+    if conv_ids:
+        latest_created_sub = (
+            select(
+                Message.conversation_id,
+                func.max(Message.created_at).label("max_created_at"),
+            )
+            .where(Message.conversation_id.in_(conv_ids))
+            .group_by(Message.conversation_id)
+            .subquery()
+        )
+        latest_msgs_res = await db.execute(
+            select(Message.conversation_id, Message.content)
+            .join(
+                latest_created_sub,
+                (Message.conversation_id == latest_created_sub.c.conversation_id)
+                & (Message.created_at == latest_created_sub.c.max_created_at),
+            )
+        )
+        for row in latest_msgs_res.all():
+            latest_msg_map[row[0]] = row[1]
+
+    return [
+        to_conversation_response(c, last_message=latest_msg_map.get(c.id))
+        for c in conversations
+    ]
 
 
 @router.get("/{conversation_id}", response_model=ConversationResponse)
@@ -238,10 +266,7 @@ async def get_conversation(
 
     result = await db.execute(
         select(Conversation)
-        .options(
-            selectinload(Conversation.character),
-            selectinload(Conversation.messages),
-        )
+        .options(selectinload(Conversation.character))
         .where(Conversation.id == conversation_id, Conversation.user_id == user_id_val)
     )
     conv = result.scalar_one_or_none()
@@ -249,7 +274,16 @@ async def get_conversation(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
         )
-    return to_conversation_response(conv)
+
+    last_msg_res = await db.execute(
+        select(Message.content)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc())
+        .limit(1)
+    )
+    last_msg = last_msg_res.scalar_one_or_none()
+
+    return to_conversation_response(conv, last_message=last_msg)
 
 
 @router.get("/{conversation_id}/messages", response_model=List[MessageResponse])

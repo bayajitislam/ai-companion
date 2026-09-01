@@ -134,31 +134,17 @@ async def get_user_daily_quota_status(
             except Exception:
                 pass
 
-    # 2. Count distinct successful/accepted AI generations today
+    # 2. Count user messages sent today
     message_count_res = await db.execute(
-        select(func.count(func.distinct(Message.generation_id)))
+        select(func.count(Message.id))
         .join(Conversation, Message.conversation_id == Conversation.id)
         .where(
             Conversation.user_id == user_id_val,
             Message.sender == "user",
-            Message.generation_id.isnot(None),
             Message.created_at >= start_of_day,
         )
     )
     daily_count = message_count_res.scalar() or 0
-
-    # Fallback to general user message count if generation_id was omitted on historical records
-    if daily_count == 0:
-        fallback_res = await db.execute(
-            select(func.count(Message.id))
-            .join(Conversation, Message.conversation_id == Conversation.id)
-            .where(
-                Conversation.user_id == user_id_val,
-                Message.sender == "user",
-                Message.created_at >= start_of_day,
-            )
-        )
-        daily_count = fallback_res.scalar() or 0
 
     # 3. Query today's rewarded ad bonus messages
     bonus_res = await db.execute(

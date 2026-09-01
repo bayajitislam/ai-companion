@@ -238,9 +238,15 @@ async def generate_companion_ai_response(
     requested_max = max_output_tokens or MAX_OUTPUT_TOKENS_FREE
     max_tokens_val = min(requested_max, MAX_OUTPUT_TOKENS_PER_GENERATION)
 
+    active_preamble = (
+        config.ai_system_prompt_preamble.strip()
+        if config and config.ai_system_prompt_preamble and config.ai_system_prompt_preamble.strip()
+        else SYSTEM_CONVERSATIONAL_POLICY
+    )
+
     instruction = (
         f"{SYSTEM_SAFETY_PREAMBLE}"
-        f"{SYSTEM_CONVERSATIONAL_POLICY}"
+        f"{active_preamble}\n\n"
         f"You are roleplaying as {character_name}. {system_prompt}"
     )
     if memory_summary:
@@ -300,11 +306,14 @@ async def generate_companion_ai_response(
 
             for m in target_models:
                 try:
-                    response = await asyncio.to_thread(
-                        client.models.generate_content,
-                        model=m,
-                        contents=contents,
-                        config=gen_config,
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            client.models.generate_content,
+                            model=m,
+                            contents=contents,
+                            config=gen_config,
+                        ),
+                        timeout=35.0,
                     )
                     if response and response.text:
                         used_model = m
@@ -548,9 +557,15 @@ async def generate_companion_ai_response_stream(
             "status": "failed",
         })
 
+    active_preamble = (
+        config.ai_system_prompt_preamble.strip()
+        if config and config.ai_system_prompt_preamble and config.ai_system_prompt_preamble.strip()
+        else SYSTEM_CONVERSATIONAL_POLICY
+    )
+
     instruction = (
         f"{SYSTEM_SAFETY_PREAMBLE}"
-        f"{SYSTEM_CONVERSATIONAL_POLICY}"
+        f"{active_preamble}\n\n"
         f"You are roleplaying as {character_name}. {system_prompt}"
     )
     if memory_summary:
@@ -644,7 +659,13 @@ async def generate_companion_ai_response_stream(
                     used_model = m
 
                     while True:
-                        item = await queue.get()
+                        try:
+                            item = await asyncio.wait_for(queue.get(), timeout=35.0)
+                        except asyncio.TimeoutError:
+                            logger.warning(f"Gemini stream queue timed out after 35s on model '{m}'")
+                            if not model_yielded:
+                                raise TimeoutError(f"Gemini stream timed out on model '{m}'")
+                            break
                         if item is END_SENTINEL:
                             break
                         if isinstance(item, Exception):

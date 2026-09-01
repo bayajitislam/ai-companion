@@ -53,6 +53,7 @@ def build_masked_config_response(config: AppConfig) -> AppConfigResponse:
         maintenance_mode=config.maintenance_mode,
         daily_streak_banner_enabled=config.daily_streak_banner_enabled,
         ai_generation_enabled=config.ai_generation_enabled,
+        ai_system_prompt_preamble=config.ai_system_prompt_preamble,
         global_daily_ai_limit=config.global_daily_ai_limit,
         # Provider API keys — mask via settings (never raw)
         gemini_api_key=mask_secret(settings.GEMINI_API_KEY),
