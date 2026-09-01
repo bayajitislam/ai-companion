@@ -26,7 +26,7 @@ export const FAQS: FAQItem[] = [
   {
     question: "What does the VIP membership offer?",
     answer:
-      "VIP subscribers unlock a generous 500 daily message allowance, ultra-fast streaming generation priority, zero third-party ads, and early access to newly released featured companions.",
+      "VIP subscribers unlock a massive 10x usage boost compared to the free tier, ultra-fast streaming generation priority, zero third-party ads, memory context retention, and early access to newly released featured companions.",
     category: "Pricing",
   },
   {

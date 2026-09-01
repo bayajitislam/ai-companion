@@ -23,19 +23,22 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Lashara — Meet Your AI Companion",
+  title: "Lashara — Meet Your AI Companion & Anime Roleplay Characters",
   description:
-    "Discover AI characters with distinct personalities, stories, and conversations made to feel personal. Start chatting free today.",
+    "Discover intelligent AI companions with distinct anime personalities, heartfelt stories, and deep conversational memory. Free download on Android.",
   keywords: [
     "AI Companion",
     "Anime AI Chat",
     "Roleplay AI",
-    "Virtual Companion",
-    "Interactive AI Characters",
-    "Lashara",
-    "Anime Chatbot",
+    "Virtual AI Companion",
+    "Anime Character Chatbot",
+    "Lashara AI",
+    "AI Girlfriend Roleplay",
+    "Character AI Alternative",
   ],
-  authors: [{ name: "Lashara Team" }],
+  authors: [{ name: "Lashara Team", url: APP_CONFIG.appUrl }],
+  creator: "Lashara",
+  publisher: "Lashara",
   metadataBase: new URL(APP_CONFIG.appUrl),
   alternates: {
     canonical: "/",
@@ -45,9 +48,9 @@ export const metadata: Metadata = {
     locale: "en_US",
     url: APP_CONFIG.appUrl,
     siteName: "Lashara AI Companion",
-    title: "Lashara — Meet Your AI Companion",
+    title: "Lashara — Meet Your AI Companion & Anime Roleplay Characters",
     description:
-      "Discover AI characters with unique personalities and start conversations that feel personal.",
+      "Expressive AI characters with heartfelt personalities, persistent long-term memory, and natural anime roleplay conversations.",
     images: [
       {
         url: "/images/lashara_banner.jpg",
@@ -59,9 +62,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Lashara — Meet Your AI Companion",
+    title: "Lashara — Meet Your AI Companion & Anime Roleplay Characters",
     description:
-      "Discover AI characters with unique personalities and start conversations that feel personal.",
+      "Expressive AI characters with heartfelt personalities and natural anime roleplay conversations.",
     creator: "@lashara_ai",
     images: ["/images/lashara_banner.jpg"],
   },
@@ -78,6 +81,46 @@ export const metadata: Metadata = {
   },
 };
 
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "Lashara AI Companion",
+      "operatingSystem": "ANDROID",
+      "applicationCategory": "EntertainmentApplication",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD",
+      },
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingValue": "4.9",
+        "ratingCount": "1250",
+      },
+      "downloadUrl": APP_CONFIG.playStoreUrl,
+    },
+    {
+      "@type": "WebSite",
+      "url": APP_CONFIG.appUrl,
+      "name": "Lashara",
+      "description": "Expressive AI characters with distinct anime personalities and heartfelt roleplay.",
+    },
+    {
+      "@type": "Organization",
+      "name": "Lashara",
+      "url": APP_CONFIG.appUrl,
+      "logo": `${APP_CONFIG.appUrl}/images/lashara_logo.jpg`,
+      "sameAs": [
+        APP_CONFIG.twitterUrl,
+        APP_CONFIG.discordUrl,
+        APP_CONFIG.githubUrl,
+      ],
+    },
+  ],
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -85,6 +128,12 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${inter.variable} ${outfit.variable} dark`}>
+      <head>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      </head>
       <body className="min-h-screen bg-background font-sans antialiased text-white selection:bg-primary selection:text-white">
         {children}
       </body>

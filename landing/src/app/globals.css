@@ -29,13 +29,16 @@ body {
 ::-webkit-scrollbar {
   width: 8px;
 }
+
 ::-webkit-scrollbar-track {
   background: #07070D;
 }
+
 ::-webkit-scrollbar-thumb {
   background: #1F1B33;
   border-radius: 4px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
   background: #FF5E8E;
 }
@@ -55,8 +58,37 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
+/* Animated Gradient Flow for Lashara Brand Text */
+@keyframes brand-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+
+  50% {
+    background-position: 100% 50%;
+  }
+
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.animate-brand-shimmer {
+  background: linear-gradient(90deg,
+      #FFFFFF 0%,
+      #FF5E8E 25%,
+      #C084FC 50%,
+      #38BDF8 75%,
+      #FFFFFF 100%);
+  background-size: 300% 300%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: brand-flow 4s ease-in-out infinite;
+}
+
 /* Reduced motion accessibility */
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {

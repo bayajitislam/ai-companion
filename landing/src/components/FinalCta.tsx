@@ -9,7 +9,7 @@ export default function FinalCta() {
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="relative rounded-[36px] bg-gradient-to-b from-[#181329] to-[#0D0B17] border border-white/15 p-10 sm:p-16 text-center space-y-8 shadow-2xl shadow-black/80 backdrop-blur-2xl">
-          
+
           <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-xs font-semibold text-primary">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Ready When You Are</span>

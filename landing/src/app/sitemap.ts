@@ -2,12 +2,26 @@ import { MetadataRoute } from "next";
 import { APP_CONFIG } from "@/lib/config";
 
 export default function sitemap(): MetadataRoute.Sitemap {
+  const baseUrl = APP_CONFIG.appUrl;
+
   return [
     {
-      url: APP_CONFIG.appUrl,
+      url: baseUrl,
       lastModified: new Date(),
-      changeFrequency: "weekly",
+      changeFrequency: "daily",
       priority: 1.0,
+    },
+    {
+      url: `${baseUrl}/privacy`,
+      lastModified: new Date(),
+      changeFrequency: "monthly",
+      priority: 0.5,
+    },
+    {
+      url: `${baseUrl}/terms`,
+      lastModified: new Date(),
+      changeFrequency: "monthly",
+      priority: 0.5,
     },
   ];
 }

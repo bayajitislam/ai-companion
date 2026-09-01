@@ -2,8 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import Image from "next/image";
-import { Sparkles, Menu, X, ArrowRight, MessageSquareHeart } from "lucide-react";
+import { Sparkles, Menu, X, ArrowRight } from "lucide-react";
 import { APP_CONFIG } from "@/lib/config";
 
 export default function Navbar() {
@@ -19,44 +18,34 @@ export default function Navbar() {
   }, []);
 
   const navLinks = [
-    { label: "Characters", href: "#characters" },
-    { label: "Features", href: "#features" },
-    { label: "Preview", href: "#preview" },
-    { label: "How It Works", href: "#how-it-works" },
-    { label: "VIP", href: "#vip" },
-    { label: "FAQ", href: "#faq" },
+    { label: "Characters", href: "/#characters" },
+    { label: "Features", href: "/#features" },
+    { label: "Preview", href: "/#preview" },
+    { label: "How It Works", href: "/#how-it-works" },
+    { label: "VIP", href: "/#vip" },
+    { label: "FAQ", href: "/#faq" },
   ];
 
   return (
     <header
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
         scrolled
-          ? "bg-[#07070D]/85 backdrop-blur-md border-b border-white/10 shadow-lg shadow-black/40 py-3.5"
+          ? "bg-[#07070D]/90 backdrop-blur-md border-b border-white/10 shadow-lg shadow-black/40 py-3.5"
           : "bg-transparent py-5"
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
-        {/* Brand Logo */}
+        {/* Brand Text Logo (Animated Gradient) */}
         <Link
           href="/"
-          className="flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg p-1"
+          className="flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg py-1"
         >
-          <div className="relative w-9 h-9 rounded-xl overflow-hidden border border-white/20 shadow-md shadow-primary/30 group-hover:scale-105 transition-transform bg-[#0E0D18]">
-            <Image
-              src="/images/lashara_logo.jpg"
-              alt="Lashara Logo"
-              fill
-              className="object-cover"
-            />
-          </div>
-          <div className="flex flex-col">
-            <span className="font-display text-xl font-bold tracking-wider text-white uppercase group-hover:text-primary-light transition-colors">
-              LASHARA
-            </span>
-            <span className="text-[9px] uppercase tracking-widest text-muted-soft -mt-1 font-mono">
-              AI Companions
-            </span>
-          </div>
+          <span className="font-display text-2xl font-black tracking-widest uppercase animate-brand-shimmer hover:scale-105 transition-transform drop-shadow-[0_0_15px_rgba(255,94,142,0.35)]">
+            LASHARA
+          </span>
+          <span className="text-[9px] uppercase tracking-widest text-muted-soft font-mono font-semibold">
+            AI Companions
+          </span>
         </Link>
 
         {/* Desktop Navigation Links */}
@@ -78,7 +67,7 @@ export default function Navbar() {
             href={APP_CONFIG.playStoreUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="relative group px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-primary to-primary-hover shadow-lg shadow-primary/25 hover:shadow-primary/40 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-1.5 overflow-hidden"
+            className="relative group px-5 py-2.5 rounded-full text-xs font-bold text-white bg-gradient-to-r from-primary to-primary-hover shadow-lg shadow-primary/25 hover:shadow-primary/40 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-1.5 overflow-hidden"
           >
             <span className="relative z-10">Get App</span>
             <ArrowRight className="w-3.5 h-3.5 relative z-10 group-hover:translate-x-0.5 transition-transform" />
@@ -116,7 +105,7 @@ export default function Navbar() {
               href={APP_CONFIG.playStoreUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full py-3 rounded-xl text-center text-sm font-semibold text-white bg-gradient-to-r from-primary to-accent-violet shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-xl text-center text-sm font-bold text-white bg-gradient-to-r from-primary to-accent-violet shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
             >
               <span>Download on Google Play</span>
               <ArrowRight className="w-4 h-4" />

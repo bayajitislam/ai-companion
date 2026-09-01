@@ -1,5 +1,6 @@
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
+import StatsBar from "@/components/StatsBar";
 import CharacterShowcase from "@/components/CharacterShowcase";
 import Differentiation from "@/components/Differentiation";
 import ChatPreview from "@/components/ChatPreview";
@@ -21,7 +22,10 @@ export default function LandingPage() {
       {/* 02: Hero */}
       <Hero />
 
-      {/* 03: Character Showcase */}
+      {/* 03: Live Social Proof & Trust Stats Bar */}
+      <StatsBar />
+
+      {/* 04: Character Showcase */}
       <CharacterShowcase />
 
       {/* 04: Product Differentiation */}
