@@ -20,6 +20,7 @@
   - **Worker Model & Redis Scaling**: Single Uvicorn worker (in-memory lock default); optional Redis-backed distributed concurrency manager and sliding-window rate limiter activated automatically when `REDIS_URL` is set for multi-worker / horizontal container clusters.
 - **Flutter Status**: `VERIFIED & CLEAN` — `flutter analyze` 0 issues. `flutter test` clean. Dynamic compile-time environment variable support via `--dart-define=API_BASE_URL=...`. Anime roleplay formatting (`*actions*` in soft lilac/lavender, dialogue in crisp white), long-press message context menu, animated cyberpunk orbit loader, and glowing wave typing indicator.
 - **Admin Status**: `VERIFIED & CLEAN` — `npm.cmd run build` compiled successfully (22/22 static routes prerendered). Real-time telemetry, RevenueCat env inspector, character approval queue, popularity analytics.
+- **Landing Status**: `VERIFIED & CLEAN` — `npm.cmd run build` compiled successfully (10/10 static routes prerendered). Account Deletion guide (`/delete-account`, `/account-deletion`), Privacy Policy, Terms of Service, and sitemap verified for Google Play Data Safety compliance.
 
 ---
 

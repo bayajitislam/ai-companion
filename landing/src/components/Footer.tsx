@@ -126,6 +126,11 @@ export default function Footer() {
                   Terms of Service
                 </Link>
               </li>
+              <li>
+                <Link href="/delete-account" className="text-muted hover:text-rose-400 transition-colors">
+                  Delete Account
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -141,6 +146,10 @@ export default function Footer() {
             <span>•</span>
             <Link href="/terms" className="hover:text-white transition-colors">
               Terms
+            </Link>
+            <span>•</span>
+            <Link href="/delete-account" className="hover:text-rose-400 transition-colors">
+              Delete Account
             </Link>
           </div>
         </div>

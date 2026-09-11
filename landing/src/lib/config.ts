@@ -26,5 +26,6 @@ export const APP_CONFIG = {
     faq: "#faq",
     privacy: "/privacy",
     terms: "/terms",
+    deleteAccount: "/delete-account",
   },
 };
