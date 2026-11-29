@@ -211,9 +211,11 @@ class Settings(BaseSettings):
                     "PRODUCTION ERROR: A secure FIRST_SUPERUSER_PASSWORD must be explicitly configured in environment variables for production mode."
                 )
 
-            if not self.GOOGLE_PLAY_RTDN_TOKEN or not self.GOOGLE_PLAY_RTDN_TOKEN.strip():
+            has_rtdn_token = bool(self.GOOGLE_PLAY_RTDN_TOKEN and self.GOOGLE_PLAY_RTDN_TOKEN.strip())
+            has_rtdn_audience = bool(self.GOOGLE_PLAY_RTDN_AUDIENCE and self.GOOGLE_PLAY_RTDN_AUDIENCE.strip())
+            if not has_rtdn_token and not has_rtdn_audience:
                 raise ValueError(
-                    "PRODUCTION ERROR: GOOGLE_PLAY_RTDN_TOKEN must be explicitly configured in environment variables for production mode to prevent unauthenticated payment webhooks."
+                    "PRODUCTION ERROR: GOOGLE_PLAY_RTDN_TOKEN must be explicitly configured in environment variables for production mode to prevent unauthenticated payment webhooks (or configure GOOGLE_PLAY_RTDN_AUDIENCE for Pub/Sub OIDC verification)."
                 )
 
             if self.TRUST_ALL_PROXIES:

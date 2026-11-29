@@ -225,6 +225,21 @@ async def test_google_play_rtdn_token_auth(
 
 
 @pytest.mark.asyncio
+async def test_google_play_rtdn_fails_closed_in_production_without_auth_config(
+    client: AsyncClient, monkeypatch
+):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_TOKEN", None)
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_AUDIENCE", None)
+    test_notif = base64.b64encode(json.dumps({"testNotification": {"version": "1.0"}}).encode()).decode()
+    res = await client.post(
+        "/api/v1/payments/google-play/rtdn",
+        json={"message": {"data": test_notif, "messageId": "m_prod_unconfigured"}},
+    )
+    assert res.status_code == 503
+
+
+@pytest.mark.asyncio
 async def test_direct_sync_and_guest_forbidden(client: AsyncClient, db_session: AsyncSession):
     reg_res = await client.post(
         "/api/v1/auth/register",

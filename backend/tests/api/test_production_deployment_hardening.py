@@ -69,6 +69,23 @@ async def test_production_env_validation_succeeds_with_secure_config():
 
 
 @pytest.mark.asyncio
+async def test_production_env_validation_accepts_rtdn_audience():
+    """Verify that production mode accepts GOOGLE_PLAY_RTDN_AUDIENCE when GOOGLE_PLAY_RTDN_TOKEN is unset."""
+    valid_settings = Settings(
+        ENVIRONMENT="production",
+        SECRET_KEY="a" * 64,
+        POSTGRES_PASSWORD="SuperSecurePassword2026!XYZ",
+        DATABASE_URL="postgresql+asyncpg://user:SuperSecurePassword2026!XYZ@localhost:5432/db",
+        FIRST_SUPERUSER_PASSWORD="SuperAdminPassword2026!XYZ",
+        GOOGLE_PLAY_RTDN_TOKEN=None,
+        GOOGLE_PLAY_RTDN_AUDIENCE="https://api.example.com/api/v1/payments/google-play/rtdn",
+        TRUST_ALL_PROXIES=False,
+    )
+    assert valid_settings.ENVIRONMENT == "production"
+    assert valid_settings.GOOGLE_PLAY_RTDN_AUDIENCE is not None
+
+
+@pytest.mark.asyncio
 async def test_security_headers_present_on_responses(client: AsyncClient):
     """Verify production security headers (X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy)."""
     res = await client.get("/health")

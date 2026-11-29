@@ -27,6 +27,17 @@ def _verify_rtdn_request(
     configured_secret = (settings.GOOGLE_PLAY_RTDN_TOKEN or "").strip()
     configured_audience = (settings.GOOGLE_PLAY_RTDN_AUDIENCE or "").strip()
 
+    if not configured_secret and not configured_audience:
+        if (settings.ENVIRONMENT or "").strip().lower() in ["production", "prod"]:
+            logger.error(
+                "Google Play RTDN webhook rejected: neither GOOGLE_PLAY_RTDN_TOKEN nor GOOGLE_PLAY_RTDN_AUDIENCE is configured."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Payment webhook authentication is not configured.",
+            )
+        return
+
     if configured_secret:
         raw_auth = (authorization or "").strip()
         raw_query_tok = (token or "").strip()
