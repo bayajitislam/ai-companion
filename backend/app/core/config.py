@@ -1,7 +1,7 @@
-from typing import Any, List, Optional, Union
+from typing import Annotated, Any, List, Optional, Union
 
 from pydantic import AliasChoices, AnyHttpUrl, EmailStr, Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
 
     # CORS Origins
-    BACKEND_CORS_ORIGINS: List[str] = Field(
+    BACKEND_CORS_ORIGINS: Annotated[List[str], NoDecode] = Field(
         default=[
             "http://localhost:3000",
             "http://localhost:8000",
@@ -27,16 +27,34 @@ class Settings(BaseSettings):
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
-        if isinstance(v, str) and not v.startswith("["):
-            return [i.strip() for i in v.split(",") if i.strip()]
-        elif isinstance(v, str) and v.startswith("["):
-            import json
-            try:
-                parsed = json.loads(v)
-                if isinstance(parsed, list):
-                    return [str(i).strip() for i in parsed if str(i).strip()]
-            except Exception:
-                pass
+        if isinstance(v, str):
+            raw = v.strip()
+            if raw.startswith("["):
+                import json
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, list):
+                        origins = [str(i).strip() for i in parsed if str(i).strip()]
+                        if origins:
+                            return origins
+                except Exception:
+                    # Handle malformed JSON lists (e.g., trailing commas in Vercel env vars)
+                    inner = raw.strip("[]")
+                    origins = [
+                        item.strip().strip("\"'")
+                        for item in inner.replace("\n", ",").split(",")
+                        if item.strip().strip("\"'")
+                    ]
+                    if origins:
+                        return origins
+            elif raw:
+                origins = [
+                    i.strip().strip("\"'")
+                    for i in raw.split(",")
+                    if i.strip().strip("\"'")
+                ]
+                if origins:
+                    return origins
         elif isinstance(v, list):
             return [str(i).strip() for i in v if str(i).strip()]
         return [
