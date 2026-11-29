@@ -102,7 +102,8 @@ async def test_public_config_secret_filtering(client: AsyncClient):
         "GEMINI_API_KEY",
         "OPENAI_API_KEY",
         "DEEPSEEK_API_KEY",
-        "REVENUECAT_WEBHOOK_SECRET",
+        "GOOGLE_PLAY_RTDN_TOKEN",
+        "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON",
     ]
     for key in insecure_keys:
         assert key not in config_data

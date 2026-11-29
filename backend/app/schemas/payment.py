@@ -3,32 +3,32 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 
 
-class RevenueCatEvent(BaseModel):
-    id: Optional[str] = None
-    type: str = Field(..., description="RevenueCat Event Type (INITIAL_PURCHASE, RENEWAL, EXPIRATION, CANCELLATION, REFUND, etc.)")
-    app_user_id: Optional[str] = None
-    product_id: Optional[str] = None
-    transaction_id: Optional[str] = None
-    original_transaction_id: Optional[str] = None
-    expiration_at_ms: Optional[int] = None
-    purchased_at_ms: Optional[int] = None
-    environment: Optional[str] = None
-    price: Optional[float] = None
-    price_in_purchased_currency: Optional[float] = None
-    currency: Optional[str] = None
-    store: Optional[str] = None
-    takehome_percentage: Optional[float] = None
+class GooglePlayVerifyRequest(BaseModel):
+    """Client purchase verification request sent after Google Play Billing completes."""
+    product_id: str = Field(..., min_length=1, description="Google Play subscription SKU or product_id:base_plan_id")
+    purchase_token: str = Field(..., min_length=1, description="Google Play purchase token returned by BillingClient")
+    package_name: Optional[str] = Field(None, description="Optional Android package name (validated against server config)")
 
 
+class PubSubMessage(BaseModel):
+    data: Optional[str] = None
+    messageId: Optional[str] = None
+    publishTime: Optional[str] = None
+    attributes: Optional[Dict[str, Any]] = None
 
-class RevenueCatWebhookPayload(BaseModel):
-    api_version: Optional[str] = None
-    event: RevenueCatEvent
+
+class GooglePlayRTDNPayload(BaseModel):
+    """Google Cloud Pub/Sub push payload wrapping Play Real-Time Developer Notifications."""
+    message: PubSubMessage
+    subscription: Optional[str] = None
 
 
 class DirectPaymentSyncRequest(BaseModel):
+    """Reconciliation / sync request supporting direct purchase_token or existing transaction_id."""
     product_id: str
-    transaction_id: str
+    transaction_id: Optional[str] = None
+    purchase_token: Optional[str] = None
+    package_name: Optional[str] = None
     expires_at_ms: Optional[int] = None
 
 

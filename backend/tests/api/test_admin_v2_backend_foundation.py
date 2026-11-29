@@ -209,36 +209,45 @@ async def test_character_distribution_aggregation(
 # ==============================================================================
 
 @pytest.mark.asyncio
-async def test_revenuecat_webhook_financial_normalization(
-    client: AsyncClient, db_session: AsyncSession
+async def test_google_play_rtdn_normalization(
+    client: AsyncClient, db_session: AsyncSession, admin_auth, monkeypatch
 ):
+    import base64
+    import json
+    from unittest.mock import AsyncMock
+    from app.services.payment_service import PaymentService
+
     user = User(email="payer@example.com", hashed_password="pwd", is_active=True)
     db_session.add(user)
     await db_session.commit()
     await db_session.refresh(user)
 
-    future_exp_ms = int((datetime.now(timezone.utc) + timedelta(days=30)).timestamp() * 1000)
-    purchased_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    future_iso = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    start_iso = datetime.now(timezone.utc).isoformat()
 
-    # Test webhook with full financial fields
-    payload = {
-        "api_version": "1.0",
-        "event": {
-            "id": "evt_fin_norm_100",
-            "type": "INITIAL_PURCHASE",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": "tx_fin_norm_100",
-            "price_in_purchased_currency": 9.99,
-            "currency": "USD",
-            "store": "PLAY_STORE",
-            "environment": "PRODUCTION",
-            "expiration_at_ms": future_exp_ms,
-            "purchased_at_ms": purchased_ms,
+    monkeypatch.setattr(PaymentService, "fetch_google_play_subscription", AsyncMock(return_value={
+        "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+        "startTime": start_iso,
+        "externalAccountIdentifiers": {"obfuscatedExternalAccountId": str(user.id)},
+        "lineItems": [{
+            "productId": "vip_monthly",
+            "offerDetails": {"basePlanId": "vip-monthly-plan"},
+            "expiryTime": future_iso,
+            "latestSuccessfulOrderId": "tx_fin_norm_100",
+        }],
+    }))
+
+    inner = {
+        "packageName": "com.lashara.ai",
+        "subscriptionNotification": {
+            "notificationType": 4,
+            "purchaseToken": "tok_fin_norm_100",
+            "subscriptionId": "vip_monthly",
         },
     }
+    payload = {"message": {"data": base64.b64encode(json.dumps(inner).encode()).decode(), "messageId": "m_100"}}
 
-    res = await client.post("/api/v1/payments/revenuecat/webhook", json=payload)
+    res = await client.post("/api/v1/payments/google-play/rtdn", json=payload)
     assert res.status_code == status.HTTP_200_OK
 
     # Verify database record has normalized fields
@@ -246,8 +255,8 @@ async def test_revenuecat_webhook_financial_normalization(
         select(PaymentTransaction).where(PaymentTransaction.transaction_id == "tx_fin_norm_100")
     )
     tx = tx_res.scalar_one()
-    assert tx.amount_usd == 9.99
-    assert tx.currency == "USD"
+    assert tx.provider == "google_play"
+    assert tx.product_id == "vip_monthly:vip-monthly-plan"
     assert tx.store == "PLAY_STORE"
     assert tx.environment == "PRODUCTION"
     assert tx.purchased_at is not None

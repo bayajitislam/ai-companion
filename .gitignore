@@ -39,3 +39,4 @@ Thumbs.db
 # Secrets & Service Accounts
 firebase*.json
 *-firebase-adminsdk-*.json
+google_play_service_account.json

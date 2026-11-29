@@ -241,6 +241,8 @@ export default function SubscriptionsPage() {
             className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-input)] border border-[var(--border)] text-xs text-[var(--foreground)] focus:outline-none"
           >
             <option value="">All Plans</option>
+            <option value="vip_monthly:vip-monthly-plan">Monthly Plan (vip-monthly-plan)</option>
+            <option value="vip_monthly:vip-yearly">Yearly Plan (vip-yearly)</option>
             <option value="vip_monthly">Monthly Plan (vip_monthly)</option>
             <option value="vip_yearly">Yearly Plan (vip_yearly)</option>
           </select>
@@ -253,7 +255,6 @@ export default function SubscriptionsPage() {
             <option value="">All Stores</option>
             <option value="PLAY_STORE">Google Play</option>
             <option value="APP_STORE">Apple App Store</option>
-            <option value="REVENUECAT">RevenueCat</option>
           </select>
 
           <select

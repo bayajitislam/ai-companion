@@ -17,22 +17,22 @@ async def test_production_env_validation_requires_strong_secret_key():
             POSTGRES_PASSWORD="SuperSecurePassword2026!XYZ",
             DATABASE_URL="postgresql+asyncpg://user:pass@localhost:5432/db",
             FIRST_SUPERUSER_PASSWORD="SuperAdminPassword2026!XYZ",
-            REVENUECAT_WEBHOOK_SECRET="valid_webhook_secret_2026_xyz",
+            GOOGLE_PLAY_RTDN_TOKEN="valid_rtdn_secret_2026_xyz",
             TRUST_ALL_PROXIES=False,
         )
 
 
 @pytest.mark.asyncio
-async def test_production_env_validation_requires_revenuecat_webhook_secret():
-    """Verify that production mode rejects missing or blank REVENUECAT_WEBHOOK_SECRET."""
-    with pytest.raises(ValueError, match="REVENUECAT_WEBHOOK_SECRET"):
+async def test_production_env_validation_requires_google_play_rtdn_token():
+    """Verify that production mode rejects missing or blank GOOGLE_PLAY_RTDN_TOKEN."""
+    with pytest.raises(ValueError, match="GOOGLE_PLAY_RTDN_TOKEN"):
         Settings(
             ENVIRONMENT="production",
             SECRET_KEY="a" * 32,
             POSTGRES_PASSWORD="SuperSecurePassword2026!XYZ",
             DATABASE_URL="postgresql+asyncpg://user:pass@localhost:5432/db",
             FIRST_SUPERUSER_PASSWORD="SuperAdminPassword2026!XYZ",
-            REVENUECAT_WEBHOOK_SECRET="",
+            GOOGLE_PLAY_RTDN_TOKEN="",
             TRUST_ALL_PROXIES=False,
         )
 
@@ -47,7 +47,7 @@ async def test_production_env_validation_rejects_trust_all_proxies():
             POSTGRES_PASSWORD="SuperSecurePassword2026!XYZ",
             DATABASE_URL="postgresql+asyncpg://user:pass@localhost:5432/db",
             FIRST_SUPERUSER_PASSWORD="SuperAdminPassword2026!XYZ",
-            REVENUECAT_WEBHOOK_SECRET="valid_webhook_secret_2026_xyz",
+            GOOGLE_PLAY_RTDN_TOKEN="valid_rtdn_secret_2026_xyz",
             TRUST_ALL_PROXIES=True,
         )
 
@@ -61,7 +61,7 @@ async def test_production_env_validation_succeeds_with_secure_config():
         POSTGRES_PASSWORD="SuperSecurePassword2026!XYZ",
         DATABASE_URL="postgresql+asyncpg://user:SuperSecurePassword2026!XYZ@localhost:5432/db",
         FIRST_SUPERUSER_PASSWORD="SuperAdminPassword2026!XYZ",
-        REVENUECAT_WEBHOOK_SECRET="valid_webhook_secret_2026_xyz",
+        GOOGLE_PLAY_RTDN_TOKEN="valid_rtdn_secret_2026_xyz",
         TRUST_ALL_PROXIES=False,
     )
     assert valid_settings.ENVIRONMENT == "production"
@@ -130,7 +130,7 @@ async def test_public_config_endpoint_never_exposes_secrets(client: AsyncClient)
     assert "secret_key" not in data
     assert "postgres_password" not in data
     assert "gemini_api_key" not in data
-    assert "revenuecat_webhook_secret" not in data
+    assert "google_play_rtdn_token" not in data
 
 
 @pytest.mark.asyncio

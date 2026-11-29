@@ -102,25 +102,20 @@ async def test_rewarded_ad_anti_replay_and_daily_cap(client: AsyncClient, db_ses
 
 
 @pytest.mark.asyncio
-async def test_revenuecat_unknown_product_rejection(db_session: AsyncSession):
+async def test_google_play_unknown_product_rejection(db_session: AsyncSession):
     """7, 36. Verify unknown product IDs cannot grant VIP entitlement."""
-    from app.schemas.payment import RevenueCatEvent, RevenueCatWebhookPayload
+    from app.schemas.payment import GooglePlayVerifyRequest
     from app.services.payment_service import PaymentService
 
     user = await create_monetization_user(db_session, "unknown_product@example.com", is_premium=False)
 
-    payload = RevenueCatWebhookPayload(
-        event=RevenueCatEvent(
-            id="evt_unknown",
-            type="INITIAL_PURCHASE",
-            app_user_id=str(user.id),
-            product_id="fake_unauthorized_sku",
-            transaction_id="tx_fake_sku",
-            expiration_at_ms=int((datetime.now(timezone.utc) + timedelta(days=30)).timestamp() * 1000),
-        )
+    req = GooglePlayVerifyRequest(
+        product_id="fake_unauthorized_sku",
+        purchase_token="tok_fake_sku",
     )
 
-    tx = await PaymentService.process_revenuecat_webhook(db_session, payload)
-    await db_session.refresh(user)
+    with pytest.raises(ValueError, match="Unknown or unsupported product ID"):
+        await PaymentService.verify_google_play_purchase(db_session, user, req)
 
-    assert user.is_premium is False  # Unknown SKU prevented VIP grant!
+    await db_session.refresh(user)
+    assert user.is_premium is False

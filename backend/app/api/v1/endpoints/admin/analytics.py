@@ -525,10 +525,10 @@ async def get_analytics_trends(
 
         # Accurate historical VIP: active subscriptions valid at the end of this bucket (b_end).
         #
-        # Entitlement logic (based on actual RevenueCat event semantics):
+        # Entitlement logic (based on Google Play subscription lifecycle event semantics):
         # - INITIAL_PURCHASE / RENEWAL / UNCANCELLATION / PRODUCT_CHANGE / SUBSCRIPTION_EXTENDED:
         #     User is VIP if expires_at >= b_end (subscription has not yet expired at this point).
-        #     If expires_at is NULL (not provided by RevenueCat for this event):
+        #     If expires_at is NULL (incomplete payload):
         #       We include the user as VIP only if the event occurred within this bucket (point-in-time).
         #       We do NOT assume a 30-day extension — that would fabricate financial data.
         #       DATA QUALITY NOTE: Historical records without expires_at cannot be reliably projected

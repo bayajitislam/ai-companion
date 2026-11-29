@@ -175,29 +175,25 @@ async def test_cancelled_unexpired_entitlement_retains_vip(db_session):
 
 
 @pytest.mark.asyncio
-async def test_revenuecat_webhook_secret_authentication(client: AsyncClient, db_session: AsyncSession, monkeypatch):
-    """15. Verify invalid webhook authorization secret receives HTTP 401."""
-    monkeypatch.setattr(settings, "REVENUECAT_WEBHOOK_SECRET", "super_secret_key_123")
+async def test_google_play_rtdn_token_authentication(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    """15. Verify invalid RTDN webhook authorization token receives HTTP 401."""
+    import base64
+    import json
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_TOKEN", "super_secret_key_123")
 
-    payload = {
-        "event": {
-            "type": "INITIAL_PURCHASE",
-            "app_user_id": "invalid_user",
-            "product_id": "vip_monthly",
-            "transaction_id": "tx_secret_test",
-        }
-    }
+    encoded = base64.b64encode(json.dumps({"testNotification": {"version": "1.0"}}).encode()).decode()
+    payload = {"message": {"data": encoded, "messageId": "msg_secret_test"}}
 
     # Missing auth header -> HTTP 401
-    res1 = await client.post("/api/v1/payments/revenuecat/webhook", json=payload)
+    res1 = await client.post("/api/v1/payments/google-play/rtdn", json=payload)
     assert res1.status_code == 401
 
     # Invalid auth header -> HTTP 401
-    res2 = await client.post("/api/v1/payments/revenuecat/webhook", json=payload, headers={"Authorization": "Bearer wrong_secret"})
+    res2 = await client.post("/api/v1/payments/google-play/rtdn", json=payload, headers={"Authorization": "Bearer wrong_secret"})
     assert res2.status_code == 401
 
     # Valid auth header -> HTTP 200
-    res3 = await client.post("/api/v1/payments/revenuecat/webhook", json=payload, headers={"Authorization": "Bearer super_secret_key_123"})
+    res3 = await client.post("/api/v1/payments/google-play/rtdn", json=payload, headers={"Authorization": "Bearer super_secret_key_123"})
     assert res3.status_code == 200
 
 

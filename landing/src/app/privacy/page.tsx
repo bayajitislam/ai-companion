@@ -65,7 +65,7 @@ export default function PrivacyPolicyPage() {
               <li><strong className="text-white">Account Information:</strong> Username, email address, password hash (encrypted via bcrypt), and optional avatar profile when you register an account.</li>
               <li><strong className="text-white">Conversation History:</strong> Messages exchanged with AI companions to maintain conversation continuity and context memory.</li>
               <li><strong className="text-white">Device & Technical Telemetry:</strong> Device UUID (RFC 4122 generated identifier for guest session recovery), app version, operating system, and crash logs.</li>
-              <li><strong className="text-white">Subscription & Purchase Data:</strong> Transaction IDs and entitlement status processed securely through Google Play and RevenueCat. We never store credit card numbers.</li>
+              <li><strong className="text-white">Subscription & Purchase Data:</strong> Transaction IDs, purchase tokens, and entitlement status processed securely through Google Play Billing and verified directly by our backend. We never store credit card numbers.</li>
             </ul>
           </section>
 
@@ -97,8 +97,7 @@ export default function PrivacyPolicyPage() {
             </h2>
             <p>We work with trusted third-party infrastructure providers:</p>
             <ul className="list-disc pl-5 space-y-1.5 text-muted-soft">
-              <li><strong className="text-white">Google Play Billing:</strong> In-app purchases and VIP subscriptions.</li>
-              <li><strong className="text-white">RevenueCat:</strong> Subscription receipt validation and entitlement management.</li>
+              <li><strong className="text-white">Google Play Billing:</strong> In-app purchases and VIP subscriptions (verified directly by our server via Google Play Developer API).</li>
               <li><strong className="text-white">Google AdMob:</strong> Opt-in rewarded video energy ads (+15 bonus messages).</li>
               <li><strong className="text-white">Firebase Cloud Messaging (FCM):</strong> Companion check-in notifications (can be disabled in app settings).</li>
             </ul>

@@ -200,7 +200,9 @@ async def get_payment_summary(
         func.count(
             case(
                 (
-                    PaymentTransaction.product_id.in_(["vip_monthly", "$rc_monthly", "monthly"]),
+                    PaymentTransaction.product_id.in_(
+                        ["vip_monthly", "vip-monthly-plan", "vip_monthly:vip-monthly-plan", "$rc_monthly", "monthly"]
+                    ),
                     1,
                 )
             )
@@ -208,7 +210,9 @@ async def get_payment_summary(
         func.count(
             case(
                 (
-                    PaymentTransaction.product_id.in_(["vip_yearly", "vip_annual", "$rc_annual", "annual"]),
+                    PaymentTransaction.product_id.in_(
+                        ["vip_yearly", "vip-yearly", "vip_monthly:vip-yearly", "vip_annual", "$rc_annual", "annual"]
+                    ),
                     1,
                 )
             )

@@ -72,8 +72,12 @@ class Settings(BaseSettings):
     TRUSTED_PROXIES: List[str] = ["127.0.0.1", "::1", "testclient"]
     TRUST_ALL_PROXIES: bool = False
 
-    # RevenueCat Integration
-    REVENUECAT_WEBHOOK_SECRET: Optional[str] = None
+    # Google Play Billing (Direct Server Verification & RTDN)
+    GOOGLE_PLAY_PACKAGE_NAME: str = "com.lashara.ai"
+    GOOGLE_PLAY_SERVICE_ACCOUNT_PATH: str = "google_play_service_account.json"
+    GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: Optional[str] = None
+    GOOGLE_PLAY_RTDN_TOKEN: Optional[str] = None
+    GOOGLE_PLAY_RTDN_AUDIENCE: Optional[str] = None
 
     # Redis (Optional: Used for distributed concurrency & rate limiting when scaling horizontally)
     REDIS_URL: Optional[str] = None
@@ -207,9 +211,9 @@ class Settings(BaseSettings):
                     "PRODUCTION ERROR: A secure FIRST_SUPERUSER_PASSWORD must be explicitly configured in environment variables for production mode."
                 )
 
-            if not self.REVENUECAT_WEBHOOK_SECRET or not self.REVENUECAT_WEBHOOK_SECRET.strip():
+            if not self.GOOGLE_PLAY_RTDN_TOKEN or not self.GOOGLE_PLAY_RTDN_TOKEN.strip():
                 raise ValueError(
-                    "PRODUCTION ERROR: REVENUECAT_WEBHOOK_SECRET must be explicitly configured in environment variables for production mode to prevent unauthenticated payment webhooks."
+                    "PRODUCTION ERROR: GOOGLE_PLAY_RTDN_TOKEN must be explicitly configured in environment variables for production mode to prevent unauthenticated payment webhooks."
                 )
 
             if self.TRUST_ALL_PROXIES:

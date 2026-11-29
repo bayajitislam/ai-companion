@@ -33,9 +33,10 @@ async def setup_db(monkeypatch):
     if hasattr(app.state, "limiter"):
         app.state.limiter.enabled = False
 
-    # Reset REVENUECAT_WEBHOOK_SECRET to None and ENVIRONMENT to testing during unit testing
+    # Reset GOOGLE_PLAY_RTDN_TOKEN to None and ENVIRONMENT to testing during unit testing
     from app.core.config import settings
-    monkeypatch.setattr(settings, "REVENUECAT_WEBHOOK_SECRET", None)
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_TOKEN", None)
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_AUDIENCE", None)
     monkeypatch.setattr(settings, "ENVIRONMENT", "testing")
 
     async def mock_send_otp_email(*args, **kwargs):

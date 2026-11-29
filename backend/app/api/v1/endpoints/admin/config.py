@@ -129,15 +129,25 @@ async def get_env_status(
             description="Cloudinary CDN storage for character avatar uploads.",
         ),
         EnvStatusItem(
-            key="REVENUECAT_WEBHOOK_SECRET",
-            name="RevenueCat Webhook Secret",
+            key="GOOGLE_PLAY_SERVICE_ACCOUNT_JSON",
+            name="Google Play Billing Service Account",
             category="Monetization & Webhooks",
             is_configured=bool(
-                settings.REVENUECAT_WEBHOOK_SECRET
-                and settings.REVENUECAT_WEBHOOK_SECRET.strip()
-                and "YOUR_SECRET_KEY_HERE" not in settings.REVENUECAT_WEBHOOK_SECRET
+                settings.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON
+                and settings.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON.strip()
             ),
-            description="Authorization secret header to authenticate incoming RevenueCat payment webhooks.",
+            description="Service account JSON used by backend to verify & acknowledge Google Play subscriptions.",
+        ),
+        EnvStatusItem(
+            key="GOOGLE_PLAY_RTDN_TOKEN",
+            name="Google Play RTDN Pub/Sub Secret",
+            category="Monetization & Webhooks",
+            is_configured=bool(
+                settings.GOOGLE_PLAY_RTDN_TOKEN
+                and settings.GOOGLE_PLAY_RTDN_TOKEN.strip()
+                and "YOUR_SECRET" not in settings.GOOGLE_PLAY_RTDN_TOKEN
+            ),
+            description="Authorization token to authenticate incoming Google Play RTDN Pub/Sub webhook pushes.",
         ),
     ]
     return EnvStatusResponse(items=items)

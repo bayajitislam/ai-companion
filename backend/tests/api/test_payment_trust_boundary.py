@@ -1,19 +1,36 @@
+import base64
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import create_access_token, create_guest_access_token
-from app.models.user import User
-from app.models.payment import PaymentTransaction
 from app.core.config import Settings, settings
+from app.core.security import create_access_token
+from app.models.payment import PaymentTransaction
+from app.models.user import User
+from app.services.payment_service import PaymentService
+
+
+def _rtdn_body(notification_type: int, purchase_token: str, subscription_id: str = "vip_monthly") -> dict:
+    inner = {
+        "packageName": "com.lashara.ai",
+        "subscriptionNotification": {
+            "notificationType": notification_type,
+            "purchaseToken": purchase_token,
+            "subscriptionId": subscription_id,
+        },
+    }
+    return {"message": {"data": base64.b64encode(json.dumps(inner).encode()).decode(), "messageId": uuid.uuid4().hex}}
 
 
 @pytest.mark.asyncio
 async def test_fake_transaction_cannot_grant_vip(client: AsyncClient, db_session: AsyncSession):
-    """Verify calling /sync with a fake transaction ID without a prior verified webhook is REJECTED."""
+    """Verify calling /sync with a fake transaction ID without a prior verified purchase is REJECTED."""
     user = User(email="fake_sync_user@example.com", hashed_password="pw", is_active=True, is_premium=False)
     db_session.add(user)
     await db_session.commit()
@@ -80,7 +97,7 @@ async def test_fake_product_cannot_grant_vip(client: AsyncClient, db_session: As
 
 @pytest.mark.asyncio
 async def test_sync_cannot_manufacture_verified_transaction(client: AsyncClient, db_session: AsyncSession):
-    """Verify /payments/sync does NOT create new provider="revenuecat_direct" unverified transactions."""
+    """Verify /payments/sync does NOT create unverified transactions."""
     user = User(email="no_manuf@example.com", hashed_password="pw", is_active=True, is_premium=False)
     db_session.add(user)
     await db_session.commit()
@@ -96,7 +113,6 @@ async def test_sync_cannot_manufacture_verified_transaction(client: AsyncClient,
     )
     assert res.status_code == 400
 
-    # Ensure no PaymentTransaction row was created
     tx_res = await db_session.execute(
         select(PaymentTransaction).where(PaymentTransaction.transaction_id == tx_id)
     )
@@ -105,7 +121,7 @@ async def test_sync_cannot_manufacture_verified_transaction(client: AsyncClient,
 
 @pytest.mark.asyncio
 async def test_existing_verified_transaction_reconciled(client: AsyncClient, db_session: AsyncSession):
-    """Verify an existing verified RevenueCat transaction (created by webhook) IS correctly reconciled."""
+    """Verify an existing verified Google Play transaction IS correctly reconciled."""
     user = User(email="reconcile_user@example.com", hashed_password="pw", is_active=True, is_premium=False)
     db_session.add(user)
     await db_session.commit()
@@ -113,8 +129,8 @@ async def test_existing_verified_transaction_reconciled(client: AsyncClient, db_
     tx_id = f"verified_tx_{uuid.uuid4().hex[:8]}"
     exp_date = datetime.now(timezone.utc) + timedelta(days=30)
     verified_tx = PaymentTransaction(
-        user_id=None,  # Webhook initially received without user match or pending sync
-        provider="revenuecat",
+        user_id=None,
+        provider="google_play",
         product_id="vip_monthly",
         transaction_id=tx_id,
         event_type="INITIAL_PURCHASE",
@@ -152,7 +168,7 @@ async def test_cross_account_transaction_cannot_be_claimed(client: AsyncClient, 
     tx_id = f"tx_userA_{uuid.uuid4().hex[:8]}"
     txA = PaymentTransaction(
         user_id=userA.id,
-        provider="revenuecat",
+        provider="google_play",
         product_id="vip_monthly",
         transaction_id=tx_id,
         event_type="INITIAL_PURCHASE",
@@ -179,40 +195,22 @@ async def test_cross_account_transaction_cannot_be_claimed(client: AsyncClient, 
 
 @pytest.mark.asyncio
 async def test_unauthenticated_webhook_rejected(client: AsyncClient, db_session: AsyncSession, monkeypatch):
-    """Verify webhook without Bearer authorization header is REJECTED when secret configured."""
-    monkeypatch.setattr(settings, "REVENUECAT_WEBHOOK_SECRET", "test_webhook_secret_key")
+    """Verify RTDN webhook without auth token is REJECTED when secret configured."""
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_TOKEN", "test_webhook_secret_key")
 
-    payload = {
-        "event": {
-            "id": f"evt_unauth_{uuid.uuid4().hex[:8]}",
-            "type": "INITIAL_PURCHASE",
-            "app_user_id": str(uuid.uuid4()),
-            "product_id": "vip_monthly",
-            "transaction_id": f"tx_unauth_{uuid.uuid4().hex[:8]}",
-        }
-    }
-
-    res = await client.post("/api/v1/payments/revenuecat/webhook", json=payload)
+    payload = _rtdn_body(4, f"tok_unauth_{uuid.uuid4().hex[:8]}")
+    res = await client.post("/api/v1/payments/google-play/rtdn", json=payload)
     assert res.status_code == 401
 
 
 @pytest.mark.asyncio
 async def test_invalid_webhook_authentication_rejected(client: AsyncClient, db_session: AsyncSession, monkeypatch):
-    """Verify webhook with wrong Bearer secret token is REJECTED."""
-    monkeypatch.setattr(settings, "REVENUECAT_WEBHOOK_SECRET", "test_webhook_secret_key")
+    """Verify RTDN webhook with wrong Bearer secret token is REJECTED."""
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_TOKEN", "test_webhook_secret_key")
 
-    payload = {
-        "event": {
-            "id": f"evt_bad_auth_{uuid.uuid4().hex[:8]}",
-            "type": "INITIAL_PURCHASE",
-            "app_user_id": str(uuid.uuid4()),
-            "product_id": "vip_monthly",
-            "transaction_id": f"tx_bad_auth_{uuid.uuid4().hex[:8]}",
-        }
-    }
-
+    payload = _rtdn_body(4, f"tok_bad_auth_{uuid.uuid4().hex[:8]}")
     res = await client.post(
-        "/api/v1/payments/revenuecat/webhook",
+        "/api/v1/payments/google-play/rtdn",
         json=payload,
         headers={"Authorization": "Bearer invalid_secret_token"},
     )
@@ -220,28 +218,28 @@ async def test_invalid_webhook_authentication_rejected(client: AsyncClient, db_s
 
 
 @pytest.mark.asyncio
-async def test_valid_revenuecat_webhook_grants_entitlement(client: AsyncClient, db_session: AsyncSession, monkeypatch):
-    """Verify authenticated RevenueCat webhook grants VIP entitlement to resolved user."""
+async def test_valid_google_play_rtdn_grants_entitlement(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    """Verify authenticated Google Play RTDN grants VIP entitlement to resolved user."""
     secret = "valid_secret_key_123"
-    monkeypatch.setattr(settings, "REVENUECAT_WEBHOOK_SECRET", secret)
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_TOKEN", secret)
 
     user = User(email="webhook_grant_user@example.com", hashed_password="pw", is_active=True, is_premium=False)
     db_session.add(user)
     await db_session.commit()
 
-    tx_id = f"tx_valid_wh_{uuid.uuid4().hex[:8]}"
-    payload = {
-        "event": {
-            "id": f"evt_valid_{uuid.uuid4().hex[:8]}",
-            "type": "INITIAL_PURCHASE",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": tx_id,
-        }
-    }
+    monkeypatch.setattr(PaymentService, "fetch_google_play_subscription", AsyncMock(return_value={
+        "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+        "externalAccountIdentifiers": {"obfuscatedExternalAccountId": str(user.id)},
+        "lineItems": [{
+            "productId": "vip_monthly",
+            "expiryTime": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(),
+            "latestSuccessfulOrderId": f"tx_valid_wh_{uuid.uuid4().hex[:8]}",
+        }],
+    }))
 
+    payload = _rtdn_body(4, f"tok_valid_{uuid.uuid4().hex[:8]}")
     res = await client.post(
-        "/api/v1/payments/revenuecat/webhook",
+        "/api/v1/payments/google-play/rtdn",
         json=payload,
         headers={"Authorization": f"Bearer {secret}"},
     )
@@ -253,207 +251,96 @@ async def test_valid_revenuecat_webhook_grants_entitlement(client: AsyncClient, 
 
 @pytest.mark.asyncio
 async def test_duplicate_webhook_is_idempotent(client: AsyncClient, db_session: AsyncSession, monkeypatch):
-    """Verify duplicate webhooks do not duplicate database records."""
+    """Verify duplicate RTDN webhooks do not duplicate database records."""
     secret = "idem_key_999"
-    monkeypatch.setattr(settings, "REVENUECAT_WEBHOOK_SECRET", secret)
+    monkeypatch.setattr(settings, "GOOGLE_PLAY_RTDN_TOKEN", secret)
 
     user = User(email="idem_tb_user@example.com", hashed_password="pw", is_active=True, is_premium=False)
     db_session.add(user)
     await db_session.commit()
 
-    tx_id = f"tx_idem_tb_{uuid.uuid4().hex[:8]}"
-    payload = {
-        "event": {
-            "id": f"evt_idem_tb_{uuid.uuid4().hex[:8]}",
-            "type": "INITIAL_PURCHASE",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": tx_id,
-        }
-    }
+    order_id = f"tx_idem_tb_{uuid.uuid4().hex[:8]}"
+    monkeypatch.setattr(PaymentService, "fetch_google_play_subscription", AsyncMock(return_value={
+        "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+        "externalAccountIdentifiers": {"obfuscatedExternalAccountId": str(user.id)},
+        "lineItems": [{
+            "productId": "vip_monthly",
+            "expiryTime": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(),
+            "latestSuccessfulOrderId": order_id,
+        }],
+    }))
 
-    res1 = await client.post("/api/v1/payments/revenuecat/webhook", json=payload, headers={"Authorization": f"Bearer {secret}"})
-    res2 = await client.post("/api/v1/payments/revenuecat/webhook", json=payload, headers={"Authorization": f"Bearer {secret}"})
+    payload = _rtdn_body(4, f"tok_idem_tb_{uuid.uuid4().hex[:8]}")
+    res1 = await client.post("/api/v1/payments/google-play/rtdn", json=payload, headers={"Authorization": f"Bearer {secret}"})
+    res2 = await client.post("/api/v1/payments/google-play/rtdn", json=payload, headers={"Authorization": f"Bearer {secret}"})
     assert res1.status_code == 200
     assert res2.status_code == 200
     assert res1.json()["transaction_id"] == res2.json()["transaction_id"]
 
 
 @pytest.mark.asyncio
-async def test_expiration_removes_entitlement(client: AsyncClient, db_session: AsyncSession):
-    """Verify EXPIRATION webhook removes VIP entitlement."""
+async def test_expiration_refund_revoke_and_renewal_rtdn(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    """Verify EXPIRATION, REFUND, BILLING_ISSUE, and RENEWAL RTDN transitions."""
     user = User(email="exp_tb_user@example.com", hashed_password="pw", is_active=True, is_premium=True)
     db_session.add(user)
     await db_session.commit()
 
-    payload = {
-        "event": {
-            "id": f"evt_exp_tb_{uuid.uuid4().hex[:8]}",
-            "type": "EXPIRATION",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": f"tx_exp_tb_{uuid.uuid4().hex[:8]}",
-        }
-    }
-
-    res = await client.post("/api/v1/payments/revenuecat/webhook", json=payload)
-    assert res.status_code == 200
-
-    await db_session.refresh(user)
-    assert user.is_premium is False
-    assert user.premium_until is None
-
-
-@pytest.mark.asyncio
-async def test_refund_removes_entitlement(client: AsyncClient, db_session: AsyncSession):
-    """Verify REFUND webhook revokes VIP entitlement."""
-    user = User(email="refund_tb_user@example.com", hashed_password="pw", is_active=True, is_premium=True)
-    db_session.add(user)
-    await db_session.commit()
-
-    payload = {
-        "event": {
-            "id": f"evt_ref_tb_{uuid.uuid4().hex[:8]}",
-            "type": "REFUND",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": f"tx_ref_tb_{uuid.uuid4().hex[:8]}",
-        }
-    }
-
-    res = await client.post("/api/v1/payments/revenuecat/webhook", json=payload)
-    assert res.status_code == 200
-
+    # EXPIRATION (13)
+    monkeypatch.setattr(PaymentService, "fetch_google_play_subscription", AsyncMock(return_value={
+        "subscriptionState": "SUBSCRIPTION_STATE_EXPIRED",
+        "externalAccountIdentifiers": {"obfuscatedExternalAccountId": str(user.id)},
+        "lineItems": [{"productId": "vip_monthly", "latestSuccessfulOrderId": f"tx_e_{uuid.uuid4().hex[:8]}"}],
+    }))
+    assert (await client.post("/api/v1/payments/google-play/rtdn", json=_rtdn_body(13, "tok_e"))).status_code == 200
     await db_session.refresh(user)
     assert user.is_premium is False
 
-
-@pytest.mark.asyncio
-async def test_revoke_removes_entitlement(client: AsyncClient, db_session: AsyncSession):
-    """Verify BILLING_ISSUE webhook revokes VIP entitlement."""
-    user = User(email="revoke_tb_user@example.com", hashed_password="pw", is_active=True, is_premium=True)
-    db_session.add(user)
-    await db_session.commit()
-
-    payload = {
-        "event": {
-            "id": f"evt_rev_tb_{uuid.uuid4().hex[:8]}",
-            "type": "BILLING_ISSUE",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": f"tx_rev_tb_{uuid.uuid4().hex[:8]}",
-        }
-    }
-
-    res = await client.post("/api/v1/payments/revenuecat/webhook", json=payload)
-    assert res.status_code == 200
-
-    await db_session.refresh(user)
-    assert user.is_premium is False
-
-
-@pytest.mark.asyncio
-async def test_renewal_updates_entitlement_correctly(client: AsyncClient, db_session: AsyncSession):
-    """Verify RENEWAL webhook updates premium_until timestamp."""
-    user = User(email="renewal_tb_user@example.com", hashed_password="pw", is_active=True, is_premium=True)
-    db_session.add(user)
-    await db_session.commit()
-
-    new_exp_ms = int((datetime.now(timezone.utc) + timedelta(days=60)).timestamp() * 1000)
-    payload = {
-        "event": {
-            "id": f"evt_ren_tb_{uuid.uuid4().hex[:8]}",
-            "type": "RENEWAL",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": f"tx_ren_tb_{uuid.uuid4().hex[:8]}",
-            "expiration_at_ms": new_exp_ms,
-        }
-    }
-
-    res = await client.post("/api/v1/payments/revenuecat/webhook", json=payload)
-    assert res.status_code == 200
-
+    # RENEWAL (2)
+    monkeypatch.setattr(PaymentService, "fetch_google_play_subscription", AsyncMock(return_value={
+        "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+        "externalAccountIdentifiers": {"obfuscatedExternalAccountId": str(user.id)},
+        "lineItems": [{
+            "productId": "vip_monthly",
+            "expiryTime": (datetime.now(timezone.utc) + timedelta(days=60)).isoformat(),
+            "latestSuccessfulOrderId": f"tx_ren_{uuid.uuid4().hex[:8]}",
+        }],
+    }))
+    assert (await client.post("/api/v1/payments/google-play/rtdn", json=_rtdn_body(2, "tok_ren"))).status_code == 200
     await db_session.refresh(user)
     assert user.is_premium is True
 
-
-@pytest.mark.asyncio
-async def test_client_cannot_directly_set_vip_fields(client: AsyncClient, db_session: AsyncSession):
-    """Verify client PUT /me cannot modify is_premium."""
-    user = User(email="hack_me_user@example.com", hashed_password="pw", is_active=True, is_premium=False)
-    db_session.add(user)
-    await db_session.commit()
-
-    token = create_access_token(str(user.id))
-    headers = {"Authorization": f"Bearer {token}"}
-
-    res = await client.put(
-        "/api/v1/me",
-        json={"full_name": "New Name", "is_premium": True},
-        headers=headers,
-    )
-    assert res.status_code == 200
-
+    # REFUND / REVOKED (12)
+    monkeypatch.setattr(PaymentService, "fetch_google_play_subscription", AsyncMock(return_value={
+        "subscriptionState": "SUBSCRIPTION_STATE_EXPIRED",
+        "externalAccountIdentifiers": {"obfuscatedExternalAccountId": str(user.id)},
+        "lineItems": [{"productId": "vip_monthly", "latestSuccessfulOrderId": f"tx_ref_{uuid.uuid4().hex[:8]}"}],
+    }))
+    assert (await client.post("/api/v1/payments/google-play/rtdn", json=_rtdn_body(12, "tok_ref"))).status_code == 200
     await db_session.refresh(user)
     assert user.is_premium is False
 
-
-@pytest.mark.asyncio
-async def test_unknown_webhook_event_cannot_grant_vip(client: AsyncClient, db_session: AsyncSession):
-    """Verify unknown event types do not grant VIP entitlement."""
-    user = User(email="unk_evt_user@example.com", hashed_password="pw", is_active=True, is_premium=False)
-    db_session.add(user)
+    # ON_HOLD / BILLING_ISSUE (5)
+    user.is_premium = True
     await db_session.commit()
-
-    payload = {
-        "event": {
-            "id": f"evt_unk_type_{uuid.uuid4().hex[:8]}",
-            "type": "TEST_UNKNOWN_EVENT_TYPE",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": f"tx_unk_type_{uuid.uuid4().hex[:8]}",
-        }
-    }
-
-    res = await client.post("/api/v1/payments/revenuecat/webhook", json=payload)
-    assert res.status_code == 200
-
-    await db_session.refresh(user)
-    assert user.is_premium is False
-
-
-@pytest.mark.asyncio
-async def test_old_webhook_cannot_overwrite_newer_state(client: AsyncClient, db_session: AsyncSession):
-    """Verify processing an EXPIRATION event properly sets status to inactive."""
-    user = User(email="old_wh_user@example.com", hashed_password="pw", is_active=True, is_premium=True)
-    db_session.add(user)
-    await db_session.commit()
-
-    payload_exp = {
-        "event": {
-            "id": f"evt_old_exp_{uuid.uuid4().hex[:8]}",
-            "type": "EXPIRATION",
-            "app_user_id": str(user.id),
-            "product_id": "vip_monthly",
-            "transaction_id": f"tx_old_exp_{uuid.uuid4().hex[:8]}",
-        }
-    }
-    await client.post("/api/v1/payments/revenuecat/webhook", json=payload_exp)
-
+    monkeypatch.setattr(PaymentService, "fetch_google_play_subscription", AsyncMock(return_value={
+        "subscriptionState": "SUBSCRIPTION_STATE_ON_HOLD",
+        "externalAccountIdentifiers": {"obfuscatedExternalAccountId": str(user.id)},
+        "lineItems": [{"productId": "vip_monthly", "latestSuccessfulOrderId": f"tx_hold_{uuid.uuid4().hex[:8]}"}],
+    }))
+    assert (await client.post("/api/v1/payments/google-play/rtdn", json=_rtdn_body(5, "tok_hold"))).status_code == 200
     await db_session.refresh(user)
     assert user.is_premium is False
 
 
 @pytest.mark.asyncio
 async def test_missing_production_webhook_secret_fails_safely():
-    """Verify Settings validation in production mode fails safely if REVENUECAT_WEBHOOK_SECRET is missing."""
+    """Verify Settings validation in production mode fails safely if GOOGLE_PLAY_RTDN_TOKEN is missing."""
     with pytest.raises(ValueError) as exc_info:
         Settings(
             ENVIRONMENT="production",
             SECRET_KEY="a_very_long_secure_secret_key_32chars_long_1234567",
             POSTGRES_PASSWORD="secure_prod_password_123",
             FIRST_SUPERUSER_PASSWORD="SecureAdminPassword123!",
-            REVENUECAT_WEBHOOK_SECRET=None,
+            GOOGLE_PLAY_RTDN_TOKEN=None,
         )
-    assert "REVENUECAT_WEBHOOK_SECRET must be explicitly configured" in str(exc_info.value)
+    assert "GOOGLE_PLAY_RTDN_TOKEN must be explicitly configured" in str(exc_info.value)

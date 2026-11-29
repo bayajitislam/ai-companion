@@ -21,7 +21,7 @@ router = APIRouter()
 
 
 def map_plan_name(product_id: Optional[str]) -> str:
-    """Map App Store / Play Store / RevenueCat product identifiers to friendly plan titles."""
+    """Map App Store / Google Play product identifiers to friendly plan titles."""
     if not product_id:
         return "VIP Subscription"
     p_lower = product_id.lower().strip()
@@ -223,8 +223,8 @@ async def get_subscription_summary(
 
     # Count monthly vs yearly
     plan_stmt = select(
-        func.count(case((PaymentTransaction.product_id.in_(["vip_monthly", "$rc_monthly", "monthly"]), 1))).label("monthly_count"),
-        func.count(case((PaymentTransaction.product_id.in_(["vip_yearly", "vip_annual", "$rc_annual", "annual"]), 1))).label("yearly_count"),
+        func.count(case((PaymentTransaction.product_id.in_(["vip_monthly", "vip-monthly-plan", "vip_monthly:vip-monthly-plan", "$rc_monthly", "monthly"]), 1))).label("monthly_count"),
+        func.count(case((PaymentTransaction.product_id.in_(["vip_yearly", "vip-yearly", "vip_monthly:vip-yearly", "vip_annual", "$rc_annual", "annual"]), 1))).label("yearly_count"),
         func.count(case((PaymentTransaction.event_type == "CANCELLATION", 1))).label("cancellations"),
         func.count(case((PaymentTransaction.event_type.in_(["EXPIRATION", "REFUND"]), 1))).label("expirations"),
         func.count(case(((PaymentTransaction.event_type == "INITIAL_PURCHASE") & (PaymentTransaction.created_at >= today_start), 1))).label("new_today"),

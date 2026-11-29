@@ -29,7 +29,7 @@ class PaymentTransaction(Base):
         index=True,
     )
     provider: Mapped[str] = mapped_column(
-        String(50), default="revenuecat", nullable=False, index=True
+        String(50), default="google_play", nullable=False, index=True
     )
     product_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     transaction_id: Mapped[Optional[str]] = mapped_column(

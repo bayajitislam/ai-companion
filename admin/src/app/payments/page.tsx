@@ -227,7 +227,6 @@ export default function PaymentsPage() {
             <option value="">All Stores</option>
             <option value="PLAY_STORE">Google Play</option>
             <option value="APP_STORE">Apple App Store</option>
-            <option value="REVENUECAT">RevenueCat</option>
           </select>
 
           <select

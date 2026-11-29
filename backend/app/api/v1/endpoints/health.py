@@ -77,10 +77,9 @@ async def readiness_check(
     openai_ready = False
     deepseek_ready = False
     smtp_ready = bool(settings.SMTP_HOST and settings.SMTP_USER)
-    revenuecat_ready = bool(
-        settings.REVENUECAT_WEBHOOK_SECRET
-        and settings.REVENUECAT_WEBHOOK_SECRET.strip()
-        and "YOUR_SECRET_KEY_HERE" not in settings.REVENUECAT_WEBHOOK_SECRET
+    google_play_ready = bool(
+        (settings.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON and settings.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON.strip())
+        or (settings.GOOGLE_PLAY_RTDN_TOKEN and settings.GOOGLE_PLAY_RTDN_TOKEN.strip())
     )
 
     try:
@@ -109,5 +108,5 @@ async def readiness_check(
             "deepseek": deepseek_ready,
         },
         "smtp_configured": smtp_ready,
-        "revenuecat_webhook_configured": revenuecat_ready,
+        "google_play_billing_configured": google_play_ready,
     }
