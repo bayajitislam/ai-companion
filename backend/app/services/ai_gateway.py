@@ -36,6 +36,14 @@ MODEL_PRICING: Dict[str, Dict[str, Any]] = {
         "output_price_per_1m_tokens": 1.50,
         "active": True,
     },
+    "gemini-3.1-flash-lite-preview": {
+        "provider": "gemini",
+        "input_per_m": 0.25,
+        "output_per_m": 1.50,
+        "input_price_per_1m_tokens": 0.25,
+        "output_price_per_1m_tokens": 1.50,
+        "active": True,
+    },
     "gemini-3.5-flash": {
         "provider": "gemini",
         "input_per_m": 0.35,
@@ -58,6 +66,22 @@ MODEL_PRICING: Dict[str, Dict[str, Any]] = {
         "output_per_m": 1.05,
         "input_price_per_1m_tokens": 0.35,
         "output_price_per_1m_tokens": 1.05,
+        "active": True,
+    },
+    "gemini-2.5-flash-lite": {
+        "provider": "gemini",
+        "input_per_m": 0.10,
+        "output_per_m": 0.40,
+        "input_price_per_1m_tokens": 0.10,
+        "output_price_per_1m_tokens": 0.40,
+        "active": True,
+    },
+    "gemini-2.0-flash": {
+        "provider": "gemini",
+        "input_per_m": 0.10,
+        "output_per_m": 0.40,
+        "input_price_per_1m_tokens": 0.10,
+        "output_price_per_1m_tokens": 0.40,
         "active": True,
     },
     "gemini-1.5-flash": {
@@ -173,7 +197,7 @@ def calculate_ai_cost_details(
         out_price = float(custom_output_price)
     else:
         # 2. Check static catalog
-        model_key = model_name.lower().split(" (dev)")[0].strip()
+        model_key = model_name.lower().split(" (dev)")[0].strip().removeprefix("models/")
         pricing = MODEL_PRICING.get(model_key)
 
         if pricing and pricing.get("active", True):
@@ -216,6 +240,43 @@ def calculate_ai_cost(
         custom_output_price=custom_output_price,
     )
     return details["cost_usd"]
+
+
+GEMINI_FALLBACK_MODELS = (
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-flash-latest",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+)
+
+
+def _build_gemini_request_context(
+    api_key: str,
+    primary_model: str,
+    message_history: List[Dict[str, str]],
+    user_message: str,
+    instruction: str,
+    max_tokens_val: int,
+) -> tuple[genai.Client, List[types.Content], types.GenerateContentConfig, List[str]]:
+    """Create a v1beta Gemini client, prompt contents, config, and deduplicated fallback models."""
+    # google-genai 3.x defaults to v1, which excludes -latest aliases and preview models;
+    # v1beta supports both GA models and -latest/-preview identifiers.
+    client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+    contents: List[types.Content] = []
+    for msg in message_history:
+        role = "user" if msg["sender"] == "user" else "model"
+        contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg["content"])]))
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_message)]))
+
+    gen_config = types.GenerateContentConfig(
+        system_instruction=instruction,
+        temperature=0.7,
+        max_output_tokens=max_tokens_val,
+    )
+    target_models = list(dict.fromkeys([primary_model, *GEMINI_FALLBACK_MODELS]))
+    return client, contents, gen_config, target_models
 
 
 async def generate_companion_ai_response(
@@ -282,23 +343,14 @@ async def generate_companion_ai_response(
     # 1. GOOGLE GEMINI PROVIDER
     if provider == "gemini" and api_key and api_key != SECRET_MASK and not api_key.startswith("YOUR_GEMINI"):
         try:
-            client = genai.Client(api_key=api_key)
-            contents = []
-            for msg in message_history:
-                role = "user" if msg["sender"] == "user" else "model"
-                contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg["content"])]))
-
-            contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_message)]))
-
-            gen_config = types.GenerateContentConfig(
-                system_instruction=instruction,
-                temperature=0.7,
-                max_output_tokens=max_tokens_val,
+            client, contents, gen_config, target_models = _build_gemini_request_context(
+                api_key=api_key,
+                primary_model=model,
+                message_history=message_history,
+                user_message=user_message,
+                instruction=instruction,
+                max_tokens_val=max_tokens_val,
             )
-
-            candidate_models = [model, "gemini-3.1-flash-lite", "gemini-flash-latest"]
-            # Deduplicate preserving order
-            target_models = list(dict.fromkeys(candidate_models))
 
             response = None
             last_err = None
@@ -598,22 +650,14 @@ async def generate_companion_ai_response_stream(
 
     if provider == "gemini" and api_key and api_key != SECRET_MASK and not api_key.startswith("YOUR_GEMINI"):
         try:
-            client = genai.Client(api_key=api_key)
-            contents = []
-            for msg in message_history:
-                role = "user" if msg["sender"] == "user" else "model"
-                contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg["content"])]))
-
-            contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_message)]))
-
-            gen_config = types.GenerateContentConfig(
-                system_instruction=instruction,
-                temperature=0.7,
-                max_output_tokens=max_tokens_val,
+            client, contents, gen_config, target_models = _build_gemini_request_context(
+                api_key=api_key,
+                primary_model=model,
+                message_history=message_history,
+                user_message=user_message,
+                instruction=instruction,
+                max_tokens_val=max_tokens_val,
             )
-
-            candidate_models = [model, "gemini-3.1-flash-lite", "gemini-flash-latest"]
-            target_models = list(dict.fromkeys(candidate_models))
 
             stream_success = False
             last_err = None

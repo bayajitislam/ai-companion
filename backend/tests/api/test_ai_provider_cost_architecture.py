@@ -183,3 +183,101 @@ def test_api_keys_never_exposed_in_public_app_config():
     assert not hasattr(resp, "gemini_api_key")
     assert not hasattr(resp, "openai_api_key")
     assert not hasattr(resp, "deepseek_api_key")
+
+
+@pytest.mark.asyncio
+async def test_gemini_client_uses_v1beta_and_falls_back_on_404(monkeypatch):
+    """Verify Gemini gateway uses v1beta (for -latest/preview models) and falls back cleanly on 404."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+
+    mock_usage = MagicMock()
+    mock_usage.prompt_token_count = 50
+    mock_usage.candidates_token_count = 20
+
+    mock_response = MagicMock()
+    mock_response.text = "Fallback reply"
+    mock_response.usage_metadata = mock_usage
+
+    attempted_models = []
+
+    def fake_generate_content(*, model, contents, config):
+        attempted_models.append(model)
+        if model != "gemini-2.5-flash":
+            raise Exception(f"404 NOT_FOUND: models/{model} is not found")
+        return mock_response
+
+    with patch("app.services.ai_gateway.genai.Client") as mock_client_cls:
+        mock_client = MagicMock()
+        mock_client.models.generate_content.side_effect = fake_generate_content
+        mock_client_cls.return_value = mock_client
+
+        res = await generate_companion_ai_response(
+            provider="gemini",
+            model_name="gemini-flash-latest",
+            system_prompt="System prompt",
+            character_name="TestChar",
+            message_history=[],
+            user_message="Hello",
+            custom_api_key="AIzaSyTestKey123",
+        )
+
+        mock_client_cls.assert_called_once_with(
+            api_key="AIzaSyTestKey123",
+            http_options={"api_version": "v1beta"},
+        )
+        assert attempted_models == [
+            "gemini-flash-latest",
+            "gemini-3.1-flash-lite",
+            "gemini-3.1-flash-lite-preview",
+            "gemini-2.5-flash",
+        ]
+        assert res["model_used"] == "gemini-2.5-flash"
+        assert res["content"] == "Fallback reply"
+
+
+@pytest.mark.asyncio
+async def test_gemini_streaming_uses_v1beta_and_falls_back_on_404(monkeypatch):
+    """Verify streaming Gemini gateway uses v1beta and falls back on 404."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+
+    attempted_models = []
+
+    def fake_generate_content_stream(*, model, contents, config):
+        attempted_models.append(model)
+        if model != "gemini-2.5-flash-lite":
+            raise Exception(f"404 NOT_FOUND: models/{model} is not found")
+        chunk = MagicMock()
+        chunk.text = "Streamed fallback"
+        chunk.usage_metadata = MagicMock(prompt_token_count=40, candidates_token_count=15)
+        return iter([chunk])
+
+    usage_out = {}
+    with patch("app.services.ai_gateway.genai.Client") as mock_client_cls:
+        mock_client = MagicMock()
+        mock_client.models.generate_content_stream.side_effect = fake_generate_content_stream
+        mock_client_cls.return_value = mock_client
+
+        chunks = []
+        async for chunk in generate_companion_ai_response_stream(
+            provider="gemini",
+            model_name="gemini-flash-latest",
+            system_prompt="System prompt",
+            character_name="TestChar",
+            message_history=[],
+            user_message="Hello",
+            custom_api_key="AIzaSyTestKey123",
+            usage_out=usage_out,
+        ):
+            chunks.append(chunk)
+
+        mock_client_cls.assert_called_once_with(
+            api_key="AIzaSyTestKey123",
+            http_options={"api_version": "v1beta"},
+        )
+        assert chunks == ["Streamed fallback"]
+        assert usage_out["model"] == "gemini-2.5-flash-lite"
+        assert "gemini-2.5-flash-lite" in attempted_models
