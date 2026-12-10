@@ -129,7 +129,7 @@ async def get_system_analytics(
     ai_quota_errors = (
         await db.execute(
             select(func.count(SystemErrorLog.id)).where(
-                SystemErrorLog.error_type.in_(["ai_quota_exceeded", "ai_api_error"])
+                SystemErrorLog.error_type.in_(["ai_quota_exceeded", "ai_api_error", "ai_provider_error", "ai_quota_error"])
             )
         )
     ).scalar() or 0

@@ -78,16 +78,14 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 async def global_unhandled_exception_handler(request: Request, exc: Exception):
     logger.exception(f"Unhandled Exception on {request.method} {request.url.path}: {exc}")
     try:
-        from app.db.session import AsyncSessionLocal
-        from app.services.telemetry import log_system_error
-        async with AsyncSessionLocal() as session:
-            await log_system_error(
-                db=session,
-                error_type="system_crash",
-                severity="critical",
-                source=f"{request.method} {request.url.path}",
-                message=f"{exc.__class__.__name__}: {str(exc)}",
-            )
+        from app.services.telemetry import record_system_error_isolated
+
+        await record_system_error_isolated(
+            error_type="system_crash",
+            severity="critical",
+            source=f"{request.method} {request.url.path}",
+            message=f"{exc.__class__.__name__}: {str(exc)}",
+        )
     except Exception as log_err:
         logger.error(f"Failed to persist exception log: {log_err}")
 

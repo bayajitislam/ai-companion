@@ -155,12 +155,25 @@ async def websocket_chat_endpoint(
                 await websocket.send_json({"type": "error", "error_code": error_code, "message": http_err.detail})
                 continue
             except Exception as stream_err:
-                err_msg = str(stream_err)
-                if "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg:
-                    clean_error = "AI service quota temporarily exhausted. Please wait a moment and try again."
-                else:
-                    clean_error = f"AI service error: {err_msg}"
-                await websocket.send_json({"type": "error", "message": clean_error})
+                from app.services.telemetry import log_system_error, normalize_ai_user_error
+
+                if not getattr(stream_err, "_telemetry_logged", False):
+                    try:
+                        user_email = auth_context.user.email if (not auth_context.is_guest and auth_context.user) else None
+                        await log_system_error(
+                            db=db,
+                            error_type="ai_quota_exceeded" if "429" in str(stream_err) or "RESOURCE_EXHAUSTED" in str(stream_err) else "ai_provider_error",
+                            severity="critical",
+                            source=f"WebSocket Chat ({conversation_id})",
+                            message=f"WebSocket AI error: {str(stream_err)}",
+                            user_email=user_email,
+                        )
+                        await db.commit()
+                    except Exception:
+                        pass
+
+                error_code, clean_error = normalize_ai_user_error(stream_err)
+                await websocket.send_json({"type": "error", "error_code": error_code, "message": clean_error})
                 continue
 
             if usage_out.get("status") == "success":

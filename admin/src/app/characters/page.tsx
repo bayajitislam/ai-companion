@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { api, Character, PopularCharacter, formatApiError } from "@/lib/api";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import Toast from "@/components/ui/Toast";
@@ -888,13 +889,25 @@ export default function CharactersPage() {
 
                   {/* Actions Bottom Bar */}
                   <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)] gap-2">
-                    <button
-                      onClick={() => setInspectChar(c)}
-                      className="text-xs text-[var(--muted)] hover:text-[var(--foreground)] flex items-center gap-1 font-medium transition-colors"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Prompt</span>
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => setInspectChar(c)}
+                        className="text-xs text-[var(--muted)] hover:text-[var(--foreground)] flex items-center gap-1 font-medium transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Prompt</span>
+                      </button>
+                      {!c.is_deleted && c.is_active && (
+                        <Link
+                          href={`/chat?characterId=${c.id}`}
+                          className="text-xs text-indigo-500 hover:text-indigo-400 flex items-center gap-1 font-semibold transition-colors"
+                          title={`Chat with ${c.name}`}
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Chat</span>
+                        </Link>
+                      )}
+                    </div>
 
                     <div className="flex items-center gap-1.5">
                       {/* Featured toggle (for public characters) */}
@@ -1192,7 +1205,16 @@ export default function CharactersPage() {
               </pre>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-[var(--border)]">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+              {!inspectChar.is_deleted && inspectChar.is_active && (
+                <Link
+                  href={`/chat?characterId=${inspectChar.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  Chat with {inspectChar.name}
+                </Link>
+              )}
               <Button variant="outline" size="sm" onClick={() => setInspectChar(null)}>
                 Close
               </Button>

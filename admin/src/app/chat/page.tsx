@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
-import { api, Character } from "@/lib/api";
+import { Suspense, useEffect, useRef, useState, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
+import { api, Character, formatApiError, getApiBaseUrl } from "@/lib/api";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Badge } from "@/components/ui/Badge";
 import {
@@ -18,6 +19,7 @@ import {
   Radio,
   RefreshCw,
   Activity,
+  Search,
 } from "lucide-react";
 
 interface ChatMessage {
@@ -29,8 +31,11 @@ interface ChatMessage {
   isStreaming?: boolean;
 }
 
-export default function ChatStudioPage() {
+function ChatStudioContent() {
+  const searchParams = useSearchParams();
+  const targetCharacterId = searchParams.get("characterId");
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [charSearch, setCharSearch] = useState("");
   const [selectedChar, setSelectedChar] = useState<Character | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -41,8 +46,8 @@ export default function ChatStudioPage() {
   const [showPromptInfo, setShowPromptInfo] = useState(false);
   const [sessionTokens, setSessionTokens] = useState(0);
 
-  // Chat Protocol Mode State
-  const [chatMode, setChatMode] = useState<"websocket" | "rest">("websocket");
+  // Chat Protocol Mode State (REST default works reliably on Vercel & local; WebSocket optional)
+  const [chatMode, setChatMode] = useState<"websocket" | "rest">("rest");
   const [wsConnected, setWsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -71,7 +76,7 @@ export default function ChatStudioPage() {
     const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
     if (!token) return;
 
-    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+    const apiBase = getApiBaseUrl();
     const wsBase = apiBase.replace(/^http/, "ws").replace(/\/api\/v1\/?$/, "");
     const wsUrl = `${wsBase}/api/v1/ws/conversations/${convId}?token=${encodeURIComponent(token)}`;
 
@@ -162,15 +167,25 @@ export default function ChatStudioPage() {
     }
   }, [cleanupWebSocket]);
 
-  // Fetch all system characters
+  // Fetch all active characters (admin endpoint includes public & private) and open target character
   useEffect(() => {
     const loadCharacters = async () => {
       setLoadingChars(true);
       try {
-        const res = await api.get("/characters");
-        setCharacters(res.data);
-        if (res.data.length > 0) {
-          openCharacterChatRoom(res.data[0]);
+        let charList: Character[] = [];
+        try {
+          const adminRes = await api.get("/admin/characters");
+          charList = (adminRes.data || []).filter((c: Character) => !c.is_deleted && c.is_active);
+        } catch {
+          const publicRes = await api.get("/characters");
+          charList = publicRes.data || [];
+        }
+        setCharacters(charList);
+        if (charList.length > 0) {
+          const matched = targetCharacterId
+            ? charList.find((c) => c.id === targetCharacterId)
+            : null;
+          openCharacterChatRoom(matched || charList[0]);
         }
       } catch (err) {
         console.error("Failed to load characters", err);
@@ -180,7 +195,7 @@ export default function ChatStudioPage() {
     };
     loadCharacters();
     return () => cleanupWebSocket();
-  }, [cleanupWebSocket]);
+  }, [cleanupWebSocket, targetCharacterId]);
 
   // Open persistent chat room
   const openCharacterChatRoom = async (character: Character) => {
@@ -298,7 +313,7 @@ export default function ChatStudioPage() {
         {
           id: Date.now().toString(),
           sender: "assistant",
-          content: "Error: Failed to connect to Gemini AI backend service.",
+          content: `Error: ${formatApiError(err, "Something went wrong while generating a reply.")}`,
         },
       ]);
     } finally {
@@ -358,11 +373,24 @@ export default function ChatStudioPage() {
             Characters ({characters.length})
           </h2>
 
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Filter characters..."
+              value={charSearch}
+              onChange={(e) => setCharSearch(e.target.value)}
+              className="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-950/60 border border-[var(--border)] text-xs text-white placeholder:text-zinc-500 focus:border-indigo-500 outline-none"
+            />
+          </div>
+
           <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
             {loadingChars ? (
               <div className="text-xs text-zinc-500 p-4 text-center">Loading characters...</div>
             ) : (
-              characters.map((c) => {
+              characters
+                .filter((c) => !charSearch.trim() || c.name.toLowerCase().includes(charSearch.trim().toLowerCase()))
+                .map((c) => {
                 const isSelected = selectedChar?.id === c.id;
                 return (
                   <button
@@ -540,5 +568,13 @@ export default function ChatStudioPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function ChatStudioPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-zinc-400">Loading AI Chat Studio...</div>}>
+      <ChatStudioContent />
+    </Suspense>
   );
 }

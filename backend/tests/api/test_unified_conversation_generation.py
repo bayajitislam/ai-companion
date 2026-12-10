@@ -429,3 +429,57 @@ async def test_provider_secrets_not_exposed(db_session):
                 config=config,
             )
         assert "secret-key-12345" not in exc_info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_failed_rest_generation_normalizes_error_and_records_telemetry(db_session):
+    """15. Verify REST generation normalizes raw AI errors for users while saving raw details to Admin Telemetry."""
+    from app.models.system_error_log import SystemErrorLog
+
+    user = await create_test_user(db_session, "rest_err_telemetry@example.com")
+    char = Character(
+        id=uuid.uuid4(),
+        name="TelemetryChar",
+        title="Title",
+        tagline="Tag",
+        system_prompt="Prompt",
+        access_level="FREE",
+        is_active=True,
+    )
+    conv = Conversation(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        character_id=char.id,
+    )
+    db_session.add_all([char, conv])
+    await db_session.commit()
+
+    auth_context = AuthContext(
+        is_guest=False,
+        user=user,
+        guest_session=None,
+        role_tier="regular",
+    )
+    config = AppConfig(ai_generation_enabled=True)
+
+    raw_err = "404 NOT_FOUND: models/gemini-2.0-flash is unavailable"
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response", side_effect=RuntimeError(raw_err)):
+        with pytest.raises(HTTPException) as exc_info:
+            await ConversationGenerationService.generate_response(
+                db=db_session,
+                auth_context=auth_context,
+                conversation_id=conv.id,
+                user_message_text="Hello",
+                config=config,
+            )
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.headers["X-Error-Code"] == "AI_GENERATION_FAILED"
+    assert "404" not in exc_info.value.detail
+    assert "gemini-2.0-flash" not in exc_info.value.detail
+
+    logs = (await db_session.execute(select(SystemErrorLog))).scalars().all()
+    assert len(logs) == 1
+    assert logs[0].error_type == "ai_provider_error"
+    assert logs[0].user_email == "rest_err_telemetry@example.com"
+    assert "gemini-2.0-flash" in logs[0].message

@@ -34,6 +34,33 @@ from app.services.ai_gateway import (
     generate_companion_ai_response,
     generate_companion_ai_response_stream,
 )
+from app.services.telemetry import log_system_error, normalize_ai_user_error
+
+
+async def _record_generation_failure_telemetry(
+    db: AsyncSession,
+    auth_context: AuthContext,
+    err: Exception,
+    source: str,
+) -> None:
+    """Persist AI generation failure to Admin Telemetry (SystemErrorLog) if not already recorded."""
+    if getattr(err, "_telemetry_logged", False):
+        return
+    try:
+        err_str = str(err)
+        user_email = auth_context.user.email if (not auth_context.is_guest and auth_context.user) else None
+        await log_system_error(
+            db=db,
+            error_type="ai_quota_exceeded" if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str else "ai_provider_error",
+            severity="critical",
+            source=source,
+            message=f"AI generation error: {err_str}",
+            user_email=user_email,
+        )
+        await db.commit()
+        setattr(err, "_telemetry_logged", True)
+    except Exception:
+        pass
 
 
 async def _resolve_tier_ai_config(
@@ -345,15 +372,24 @@ class ConversationGenerationService:
                 except Exception:
                     pass
 
-            err_str = str(ai_err)
-            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+            await _record_generation_failure_telemetry(
+                db=db,
+                auth_context=auth_context,
+                err=ai_err,
+                source=f"REST Chat ({provider}/{model_name})",
+            )
+
+            error_code, clean_message = normalize_ai_user_error(ai_err)
+            if error_code == "AI_RATE_LIMITED":
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="AI service rate limit reached. Please wait a few seconds and try again.",
+                    detail=clean_message,
+                    headers={"X-Error-Code": error_code},
                 )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="AI service is temporarily unavailable. Please try again later.",
+                detail=clean_message,
+                headers={"X-Error-Code": error_code},
             )
 
         # 10. Persist Assistant Message + Usage & Cost Accounting Snapshots
@@ -684,6 +720,13 @@ class ConversationGenerationService:
                     await db.commit()
                 except Exception:
                     pass
+
+            await _record_generation_failure_telemetry(
+                db=db,
+                auth_context=auth_context,
+                err=stream_err,
+                source=f"Stream Chat ({provider}/{model_name})",
+            )
             raise stream_err
 
         full_response = "".join(full_chunks)
@@ -697,7 +740,14 @@ class ConversationGenerationService:
                     await db.commit()
                 except Exception:
                     pass
-            raise RuntimeError("Received empty or failed streaming response from AI service.")
+            empty_err = RuntimeError("Received empty or failed streaming response from AI service.")
+            await _record_generation_failure_telemetry(
+                db=db,
+                auth_context=auth_context,
+                err=empty_err,
+                source=f"Stream Chat ({provider}/{model_name})",
+            )
+            raise empty_err
 
         in_tokens = gateway_usage.get("input_tokens", 0)
         out_tokens = gateway_usage.get("output_tokens", 0)

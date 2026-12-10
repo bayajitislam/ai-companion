@@ -13,6 +13,7 @@ import {
   Users,
   LogOut,
   Bot,
+  MessageSquareText,
   Bell,
   X,
   CreditCard,
@@ -50,6 +51,7 @@ const navSections = [
     items: [
       { name: "Users", href: "/users", icon: Users },
       { name: "Characters", href: "/characters", icon: Sparkles },
+      { name: "AI Chat Studio", href: "/chat", icon: MessageSquareText },
       { name: "Home Feed", href: "/home-feed", icon: Home },
       { name: "Promo Banners", href: "/banners", icon: Megaphone },
       { name: "Reports", href: "/reports", icon: ShieldAlert },

@@ -461,17 +461,17 @@ async def generate_companion_ai_response(
                 }
             # Log error in DB & send admin email alert
             try:
-                from app.db.session import AsyncSessionLocal
                 from app.services.email import send_system_error_alert_email
-                from app.services.telemetry import log_system_error
-                async with AsyncSessionLocal() as session:
-                    await log_system_error(
-                        db=session,
-                        error_type="ai_quota_exceeded" if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) else "ai_provider_error",
-                        severity="critical",
-                        source=f"AI Gateway ({provider}/{model})",
-                        message=f"Gemini AI error: {str(e)}",
-                    )
+                from app.services.telemetry import record_system_error_isolated
+
+                logged = await record_system_error_isolated(
+                    error_type="ai_quota_exceeded" if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) else "ai_provider_error",
+                    severity="critical",
+                    source=f"AI Gateway ({provider}/{model})",
+                    message=f"Gemini AI error: {str(e)}",
+                )
+                if logged:
+                    setattr(e, "_telemetry_logged", True)
                 asyncio.create_task(
                     send_system_error_alert_email(
                         error_type="AI Quota Exhausted (429 Rate Limit)" if "429" in str(e) else "AI Provider Failure",
@@ -542,25 +542,41 @@ async def generate_companion_ai_response(
                         "output_price_per_1m": cost_details["output_price_per_1m"],
                         "status": "success",
                     }
+                raise RuntimeError(f"{provider} API returned HTTP {res.status_code}: {res.text[:500]}")
         except Exception as e:
             logger.exception(f"OpenAI/DeepSeek API Call Failed: {e}. Falling back to dev responder.")
             try:
-                from app.db.session import AsyncSessionLocal
-                from app.services.telemetry import log_system_error
-                async with AsyncSessionLocal() as session:
-                    await log_system_error(
-                        db=session,
-                        error_type="ai_quota_error",
-                        severity="warning" if settings.ENVIRONMENT == "development" else "critical",
-                        source=f"AI Gateway ({provider}/{model})",
-                        message=f"OpenAI/DeepSeek API error: {str(e)}",
-                    )
+                from app.services.telemetry import record_system_error_isolated
+
+                logged = await record_system_error_isolated(
+                    error_type="ai_quota_exceeded" if "429" in str(e) else "ai_provider_error",
+                    severity="warning" if settings.ENVIRONMENT == "development" else "critical",
+                    source=f"AI Gateway ({provider}/{model})",
+                    message=f"OpenAI/DeepSeek/OpenRouter API error: {str(e)}",
+                )
+                if logged:
+                    setattr(e, "_telemetry_logged", True)
             except Exception:
                 pass
+            if settings.ENVIRONMENT.lower() in ["production", "prod"]:
+                raise e
 
     # PRODUCTION SAFETY CHECK: Prevent silent dev fallbacks in production environment
     if settings.ENVIRONMENT.lower() in ["production", "prod"]:
-        raise RuntimeError("AI Provider API call failed or credentials missing in production environment.")
+        err = RuntimeError("AI Provider API call failed or credentials missing in production environment.")
+        try:
+            from app.services.telemetry import record_system_error_isolated
+
+            if await record_system_error_isolated(
+                error_type="ai_provider_error",
+                severity="critical",
+                source=f"AI Gateway ({provider}/{model})",
+                message="AI Provider API call failed or credentials missing in production environment.",
+            ):
+                setattr(err, "_telemetry_logged", True)
+        except Exception:
+            pass
+        raise err
 
     # LOCAL DEV SIMULATOR FALLBACK (Available only in non-production environments)
     dev_content = f"[{model.upper()}] I'm {character_name}! I heard: '{user_message}'. That's really fascinating!"
@@ -834,17 +850,17 @@ async def generate_companion_ai_response_stream(
 
             # Log error in DB & send admin email alert
             try:
-                from app.db.session import AsyncSessionLocal
                 from app.services.email import send_system_error_alert_email
-                from app.services.telemetry import log_system_error
-                async with AsyncSessionLocal() as session:
-                    await log_system_error(
-                        db=session,
-                        error_type="ai_quota_exceeded" if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) else "ai_provider_error",
-                        severity="critical",
-                        source=f"AI Streaming Gateway ({provider}/{model})",
-                        message=f"Gemini Streaming error: {str(e)}",
-                    )
+                from app.services.telemetry import record_system_error_isolated
+
+                logged = await record_system_error_isolated(
+                    error_type="ai_quota_exceeded" if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) else "ai_provider_error",
+                    severity="critical",
+                    source=f"AI Streaming Gateway ({provider}/{model})",
+                    message=f"Gemini Streaming error: {str(e)}",
+                )
+                if logged:
+                    setattr(e, "_telemetry_logged", True)
                 asyncio.create_task(
                     send_system_error_alert_email(
                         error_type="AI Quota Exhausted (429 Rate Limit)" if "429" in str(e) else "AI Streaming Provider Failure",
@@ -863,7 +879,20 @@ async def generate_companion_ai_response_stream(
     if settings.ENVIRONMENT.lower() in ["production", "prod"]:
         if usage_out is not None:
             usage_out["status"] = "failed"
-        raise RuntimeError("AI Provider streaming API call failed or credentials missing in production environment.")
+        err = RuntimeError("AI Provider streaming API call failed or credentials missing in production environment.")
+        try:
+            from app.services.telemetry import record_system_error_isolated
+
+            if await record_system_error_isolated(
+                error_type="ai_provider_error",
+                severity="critical",
+                source=f"AI Streaming Gateway ({provider}/{model})",
+                message="AI Provider streaming API call failed or credentials missing in production environment.",
+            ):
+                setattr(err, "_telemetry_logged", True)
+        except Exception:
+            pass
+        raise err
 
     # Local Dev Stream Simulator Fallback (Available only in non-production environments)
     dev_words = [

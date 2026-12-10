@@ -301,3 +301,63 @@ async def test_websocket_banned_ip_rejected(db_session):
         assert mock_ws.closed is True
     finally:
         IPGuardMiddleware._banned_ips.remove(banned_ip)
+
+
+@pytest.mark.asyncio
+async def test_websocket_normalizes_ai_error_and_logs_admin_telemetry(db_session):
+    """Verify WebSocket returns a normalized user error while persisting raw AI error to Admin Telemetry."""
+    from sqlalchemy import select
+    from app.models.system_error_log import SystemErrorLog
+
+    user = User(email="ws_err_telemetry@example.com", hashed_password="pw", is_active=True, is_verified=True)
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+
+    char = Character(
+        name="Aiko",
+        title="Companion",
+        tagline="Tag",
+        system_prompt="Prompt",
+        is_active=True,
+    )
+    db_session.add(char)
+    await db_session.commit()
+    await db_session.refresh(char)
+
+    conv = Conversation(user_id=user.id, character_id=char.id)
+    db_session.add(conv)
+    await db_session.commit()
+    await db_session.refresh(conv)
+
+    token = create_access_token(subject=user.id)
+    mock_ws = MockWebSocket([
+        json.dumps({"type": "auth", "token": token}),
+        json.dumps({"content": "Hello Aiko"}),
+    ])
+
+    raw_provider_err = "404 NOT_FOUND. {'error': {'code': 404, 'message': 'models/gemini-2.0-flash is no longer available'}}"
+
+    async def failing_stream(*args, **kwargs):
+        raise RuntimeError(raw_provider_err)
+        yield ""
+
+    with patch("app.services.conversation_generation_service.generate_companion_ai_response_stream", side_effect=failing_stream):
+        await websocket_chat_endpoint(
+            websocket=mock_ws,  # type: ignore
+            conversation_id=conv.id,
+            db=db_session,
+        )
+
+    error_frames = [f for f in mock_ws.sent if f.get("type") == "error"]
+    assert len(error_frames) == 1
+    assert error_frames[0]["error_code"] == "AI_GENERATION_FAILED"
+    assert "404" not in error_frames[0]["message"]
+    assert "gemini-2.0-flash" not in error_frames[0]["message"]
+    assert "NOT_FOUND" not in error_frames[0]["message"]
+
+    logs = (await db_session.execute(select(SystemErrorLog))).scalars().all()
+    assert len(logs) == 1
+    assert logs[0].error_type == "ai_provider_error"
+    assert logs[0].user_email == "ws_err_telemetry@example.com"
+    assert "gemini-2.0-flash" in logs[0].message

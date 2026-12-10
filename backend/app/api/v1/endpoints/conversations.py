@@ -353,6 +353,8 @@ async def send_message_stream(
 ) -> Any:
     """Stream AI companion response routed to Free or VIP AI Model based on user subscription tier."""
     from app.services.conversation_generation_service import ConversationGenerationService
+    from app.services.telemetry import normalize_ai_user_error
+
     config = await get_system_config(db)
 
     usage_out: Dict[str, Any] = {}
@@ -372,21 +374,39 @@ async def send_message_stream(
         first_chunk = await stream_gen.__anext__()
     except StopAsyncIteration:
         pass
+    except HTTPException:
+        raise
+    except Exception as stream_err:
+        err_code, clean_msg = normalize_ai_user_error(stream_err)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS if err_code == "AI_RATE_LIMITED" else status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=clean_msg,
+            headers={"X-Error-Code": err_code},
+        )
 
     async def sse_event_generator():
-        if first_chunk is not None:
-            payload = json.dumps({"chunk": first_chunk})
-            yield f"data: {payload}\n\n"
+        try:
+            if first_chunk is not None:
+                payload = json.dumps({"chunk": first_chunk})
+                yield f"data: {payload}\n\n"
 
-        async for chunk in stream_gen:
-            payload = json.dumps({"chunk": chunk})
-            yield f"data: {payload}\n\n"
+            async for chunk in stream_gen:
+                payload = json.dumps({"chunk": chunk})
+                yield f"data: {payload}\n\n"
 
-        if usage_out.get("status") == "success":
-            done_payload = json.dumps({"event": "done", "message_id": usage_out.get("message_id", "")})
-            yield f"data: {done_payload}\n\n"
-        else:
-            error_payload = json.dumps({"event": "error", "detail": "AI streaming generation failed."})
+            if usage_out.get("status") == "success":
+                done_payload = json.dumps({"event": "done", "message_id": usage_out.get("message_id", "")})
+                yield f"data: {done_payload}\n\n"
+            else:
+                error_payload = json.dumps({
+                    "event": "error",
+                    "error_code": "AI_GENERATION_FAILED",
+                    "detail": "Something went wrong while generating a reply. Please try again in a moment.",
+                })
+                yield f"data: {error_payload}\n\n"
+        except Exception as stream_err:
+            err_code, clean_msg = normalize_ai_user_error(stream_err)
+            error_payload = json.dumps({"event": "error", "error_code": err_code, "detail": clean_msg})
             yield f"data: {error_payload}\n\n"
 
     return StreamingResponse(sse_event_generator(), media_type="text/event-stream")

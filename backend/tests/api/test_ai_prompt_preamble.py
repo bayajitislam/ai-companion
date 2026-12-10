@@ -62,6 +62,7 @@ async def test_ai_gateway_uses_custom_and_fallback_preamble():
     # The default conversational policy contains strict anti-breach rules
     assert "STRICT ROLEPLAY IMMERSION & FOURTH-WALL POLICY" in SYSTEM_CONVERSATIONAL_POLICY
     assert "NEVER break character" in SYSTEM_CONVERSATIONAL_POLICY
+    assert "NEVER use asterisks" in SYSTEM_CONVERSATIONAL_POLICY
 
     # Test Custom preamble injection
     custom_text = "[CUSTOM IMMERSION PREAMBLE FOR TESTING]"
