@@ -38,7 +38,7 @@ from app.schemas.user import (
     UserResponse,
     UserUpdate,
 )
-from app.services.email import send_otp_email
+from app.services.email import is_reserved_or_non_deliverable_email, send_otp_email
 
 router = APIRouter()
 
@@ -92,6 +92,12 @@ async def register_user(
         )
 
     clean_email = user_in.email.strip().lower()
+    if (settings.ENVIRONMENT or "").strip().lower() in ["production", "prod"] and is_reserved_or_non_deliverable_email(clean_email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a valid, deliverable email address.",
+        )
+
     result = await db.execute(select(User).where(func.lower(User.email) == clean_email))
     existing_user = result.scalar_one_or_none()
 

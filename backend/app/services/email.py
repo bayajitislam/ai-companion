@@ -10,6 +10,34 @@ from app.models.config import AppConfig
 
 logger = logging.getLogger("app.services.email")
 
+RESERVED_NON_DELIVERABLE_DOMAINS = frozenset({
+    "example.com",
+    "example.org",
+    "example.net",
+    "localhost",
+})
+RESERVED_NON_DELIVERABLE_TLDS = (
+    ".example",
+    ".invalid",
+    ".test",
+    ".localhost",
+    ".local",
+)
+
+
+def is_reserved_or_non_deliverable_email(email: Optional[str]) -> bool:
+    """Return True for RFC 2606/6761 reserved or non-deliverable domains (e.g., @example.com)."""
+    if not email or not isinstance(email, str) or "@" not in email:
+        return True
+    domain = email.strip().lower().rsplit("@", 1)[-1]
+    if not domain or ("." not in domain and domain != "localhost"):
+        return True
+    if domain in RESERVED_NON_DELIVERABLE_DOMAINS or any(
+        domain.endswith(f".{reserved}") for reserved in RESERVED_NON_DELIVERABLE_DOMAINS
+    ):
+        return True
+    return any(domain.endswith(tld) for tld in RESERVED_NON_DELIVERABLE_TLDS)
+
 
 async def _send_via_resend_http(
     to_email: str,
@@ -20,6 +48,10 @@ async def _send_via_resend_http(
     resend_api_key: Optional[str] = None,
 ) -> bool:
     """Send email via Resend HTTP REST API over HTTPS (Port 443). Safe from all cloud SMTP blocks."""
+    if is_reserved_or_non_deliverable_email(to_email):
+        logger.warning(f"Skipping Resend delivery to reserved/non-deliverable address: {to_email}")
+        return False
+
     api_key = (resend_api_key or getattr(settings, "RESEND_API_KEY", "") or "").strip()
     if not api_key:
         return False
@@ -67,6 +99,9 @@ async def send_otp_email(
     config: Optional[AppConfig] = None,
 ) -> bool:
     """Send OTP email via dynamic SMTP configuration (Primary) with Resend HTTP API fallback (Secondary)."""
+    if is_reserved_or_non_deliverable_email(to_email):
+        logger.warning(f"Skipping OTP email delivery to reserved/non-deliverable address: {to_email}")
+        return False
     
     # Extract dynamic SMTP credentials from Admin Vault or settings fallback
     smtp_host = (config.smtp_host if config and config.smtp_host else settings.SMTP_HOST) or "mail.spacemail.com"
@@ -287,6 +322,10 @@ async def send_character_approval_email(
     config: Optional[AppConfig] = None,
 ) -> bool:
     """Send email notification to user when their custom character is approved by Admin."""
+    if is_reserved_or_non_deliverable_email(to_email):
+        logger.warning(f"Skipping character approval email to reserved/non-deliverable address: {to_email}")
+        return False
+
     subject = f"🎉 Your AI Companion '{character_name}' Has Been Approved!"
     
     smtp_host = (config.smtp_host if config and config.smtp_host else settings.SMTP_HOST) or "mail.spacemail.com"
@@ -361,6 +400,10 @@ async def send_character_rejection_email(
     config: Optional[AppConfig] = None,
 ) -> bool:
     """Send email notification to user when their custom character is rejected by Admin with reason."""
+    if is_reserved_or_non_deliverable_email(to_email):
+        logger.warning(f"Skipping character rejection email to reserved/non-deliverable address: {to_email}")
+        return False
+
     subject = f"Update regarding your AI Companion '{character_name}'"
     
     smtp_host = (config.smtp_host if config and config.smtp_host else settings.SMTP_HOST) or "mail.spacemail.com"

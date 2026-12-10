@@ -44,12 +44,28 @@ MODEL_PRICING: Dict[str, Dict[str, Any]] = {
         "output_price_per_1m_tokens": 1.50,
         "active": True,
     },
+    "gemini-3.5-flash-lite": {
+        "provider": "gemini",
+        "input_per_m": 0.30,
+        "output_per_m": 2.50,
+        "input_price_per_1m_tokens": 0.30,
+        "output_price_per_1m_tokens": 2.50,
+        "active": True,
+    },
     "gemini-3.5-flash": {
         "provider": "gemini",
         "input_per_m": 0.35,
         "output_per_m": 1.05,
         "input_price_per_1m_tokens": 0.35,
         "output_price_per_1m_tokens": 1.05,
+        "active": True,
+    },
+    "gemini-3.8-flash": {
+        "provider": "gemini",
+        "input_per_m": 0.75,
+        "output_per_m": 3.75,
+        "input_price_per_1m_tokens": 0.75,
+        "output_price_per_1m_tokens": 3.75,
         "active": True,
     },
     "gemini-3.6-flash": {
@@ -243,12 +259,11 @@ def calculate_ai_cost(
 
 
 GEMINI_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
     "gemini-3.1-flash-lite",
-    "gemini-3.1-flash-lite-preview",
     "gemini-flash-latest",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
 )
 
 

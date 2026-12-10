@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 
 const PROVIDER_OPTIONS = [
-  { id: "gemini", name: "Google Gemini AI", models: ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-pro"] },
+  { id: "gemini", name: "Google Gemini AI", models: ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-pro"] },
   { id: "openai", name: "OpenAI GPT-4", models: ["gpt-4o-mini", "gpt-4o"] },
   { id: "deepseek", name: "DeepSeek Engine", models: ["deepseek-chat", "deepseek-reasoner"] },
   { id: "openrouter", name: "OpenRouter / Custom AI", models: ["moonshot-v1-8k", "meta-llama/llama-3.3-70b-instruct"] },

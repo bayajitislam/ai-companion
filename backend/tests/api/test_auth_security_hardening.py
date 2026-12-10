@@ -13,6 +13,12 @@ from app.core.security import (
 from app.models.character import Character
 from app.models.conversation import Conversation
 from app.models.user import User
+from app.services.email import (
+    _send_via_resend_http,
+    is_reserved_or_non_deliverable_email,
+    send_character_approval_email,
+    send_otp_email as _real_send_otp_email,
+)
 
 
 @pytest.mark.asyncio
@@ -236,5 +242,66 @@ async def test_subsequent_otp_request_overwrites_previous_otp(client: AsyncClien
     assert res.status_code == 200
     await db_session.refresh(user)
     assert user.otp_code != hash_otp("111111")
+
+
+@pytest.mark.asyncio
+async def test_email_service_skips_reserved_non_deliverable_domains(monkeypatch):
+    """Verify email service never attempts SMTP or Resend delivery for @example.com or RFC reserved domains."""
+    from unittest.mock import AsyncMock
+    from app.core.config import settings
+
+    assert is_reserved_or_non_deliverable_email("pentest-jin-1796910151@example.com") is True
+    assert is_reserved_or_non_deliverable_email("scan@sub.example.org") is True
+    assert is_reserved_or_non_deliverable_email("user@invalid.test") is True
+    assert is_reserved_or_non_deliverable_email("user@foo.invalid") is True
+    assert is_reserved_or_non_deliverable_email("realuser@gmail.com") is False
+
+    monkeypatch.setattr(settings, "SMTP_PASSWORD", "real_smtp_pass")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test_123")
+    smtp_mock = AsyncMock()
+    resend_mock = AsyncMock()
+    monkeypatch.setattr("app.services.email.aiosmtplib.send", smtp_mock)
+    monkeypatch.setattr("app.services.email.httpx.AsyncClient.post", resend_mock)
+
+    sent_otp = await _real_send_otp_email(to_email="pentest-jin-1796910151@example.com", otp_code="218506")
+    sent_resend = await _send_via_resend_http(
+        to_email="pentest-jin-1796910151@example.com",
+        subject="Test",
+        html_content="<p>Test</p>",
+    )
+    sent_approval = await send_character_approval_email(
+        to_email="user@foo.invalid",
+        character_name="Aiko",
+    )
+    assert sent_otp is False
+    assert sent_resend is False
+    assert sent_approval is False
+    smtp_mock.assert_not_awaited()
+    resend_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_register_rejects_reserved_domains_in_production(client: AsyncClient, db_session, monkeypatch):
+    """Verify production signup rejects @example.com dummy addresses before DB insert or email send."""
+    from sqlalchemy import select
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+
+    res = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "pentest-jin-1796910151@example.com",
+            "password": "Password123!",
+            "full_name": "Pentest Bot",
+        },
+    )
+    assert res.status_code == 400
+    assert "deliverable email" in res.json()["detail"].lower()
+
+    created = (
+        await db_session.execute(select(User).where(User.email == "pentest-jin-1796910151@example.com"))
+    ).scalar_one_or_none()
+    assert created is None
 
 

@@ -204,7 +204,7 @@ async def test_gemini_client_uses_v1beta_and_falls_back_on_404(monkeypatch):
 
     def fake_generate_content(*, model, contents, config):
         attempted_models.append(model)
-        if model != "gemini-2.5-flash":
+        if model != "gemini-3.8-flash":
             raise Exception(f"404 NOT_FOUND: models/{model} is not found")
         return mock_response
 
@@ -215,7 +215,7 @@ async def test_gemini_client_uses_v1beta_and_falls_back_on_404(monkeypatch):
 
         res = await generate_companion_ai_response(
             provider="gemini",
-            model_name="gemini-flash-latest",
+            model_name="gemini-3.1-flash-lite",
             system_prompt="System prompt",
             character_name="TestChar",
             message_history=[],
@@ -228,12 +228,11 @@ async def test_gemini_client_uses_v1beta_and_falls_back_on_404(monkeypatch):
             http_options={"api_version": "v1beta"},
         )
         assert attempted_models == [
-            "gemini-flash-latest",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
         ]
-        assert res["model_used"] == "gemini-2.5-flash"
+        assert res["model_used"] == "gemini-3.8-flash"
         assert res["content"] == "Fallback reply"
 
 
@@ -248,7 +247,7 @@ async def test_gemini_streaming_uses_v1beta_and_falls_back_on_404(monkeypatch):
 
     def fake_generate_content_stream(*, model, contents, config):
         attempted_models.append(model)
-        if model != "gemini-2.5-flash-lite":
+        if model != "gemini-3.5-flash-lite":
             raise Exception(f"404 NOT_FOUND: models/{model} is not found")
         chunk = MagicMock()
         chunk.text = "Streamed fallback"
@@ -264,7 +263,7 @@ async def test_gemini_streaming_uses_v1beta_and_falls_back_on_404(monkeypatch):
         chunks = []
         async for chunk in generate_companion_ai_response_stream(
             provider="gemini",
-            model_name="gemini-flash-latest",
+            model_name="gemini-3.1-flash-lite",
             system_prompt="System prompt",
             character_name="TestChar",
             message_history=[],
@@ -279,5 +278,5 @@ async def test_gemini_streaming_uses_v1beta_and_falls_back_on_404(monkeypatch):
             http_options={"api_version": "v1beta"},
         )
         assert chunks == ["Streamed fallback"]
-        assert usage_out["model"] == "gemini-2.5-flash-lite"
-        assert "gemini-2.5-flash-lite" in attempted_models
+        assert usage_out["model"] == "gemini-3.5-flash-lite"
+        assert attempted_models == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
