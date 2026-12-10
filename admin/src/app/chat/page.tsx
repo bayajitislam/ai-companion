@@ -12,12 +12,10 @@ import {
   Bot,
   User,
   Info,
-  Zap,
   Globe,
   Lock,
   Trash2,
   Radio,
-  RefreshCw,
   Activity,
   Search,
 } from "lucide-react";
@@ -48,9 +46,15 @@ function ChatStudioContent() {
 
   // Chat Protocol Mode State (REST default works reliably on Vercel & local; WebSocket optional)
   const [chatMode, setChatMode] = useState<"websocket" | "rest">("rest");
+  const chatModeRef = useRef<"websocket" | "rest">("rest");
   const [wsConnected, setWsConnected] = useState(false);
+  const [wsUnavailable, setWsUnavailable] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    chatModeRef.current = chatMode;
+  }, [chatMode]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -67,6 +71,7 @@ function ChatStudioContent() {
       wsRef.current = null;
     }
     setWsConnected(false);
+    setWsUnavailable(false);
   }, []);
 
   // Connect to FastAPI WebSocket Stream
@@ -78,19 +83,25 @@ function ChatStudioContent() {
 
     const apiBase = getApiBaseUrl();
     const wsBase = apiBase.replace(/^http/, "ws").replace(/\/api\/v1\/?$/, "");
-    const wsUrl = `${wsBase}/api/v1/ws/conversations/${convId}?token=${encodeURIComponent(token)}`;
+    const wsUrl = `${wsBase}/api/v1/ws/conversations/${convId}`;
 
     try {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        setWsConnected(true);
+        ws.send(JSON.stringify({ type: "auth", token }));
       };
 
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
+
+          if (data.type === "authenticated") {
+            setWsConnected(true);
+            setWsUnavailable(false);
+            return;
+          }
 
           if (data.type === "chunk") {
             // Append token chunk in real time to streaming assistant message
@@ -156,51 +167,25 @@ function ChatStudioContent() {
       ws.onerror = (err) => {
         console.warn("WebSocket connection state notice:", err);
         setWsConnected(false);
+        setWsUnavailable(true);
       };
 
       ws.onclose = () => {
         setWsConnected(false);
+        setWsUnavailable(true);
       };
     } catch (err) {
       console.error("Failed to initialize WebSocket", err);
       setWsConnected(false);
+      setWsUnavailable(true);
     }
   }, [cleanupWebSocket]);
 
-  // Fetch all active characters (admin endpoint includes public & private) and open target character
-  useEffect(() => {
-    const loadCharacters = async () => {
-      setLoadingChars(true);
-      try {
-        let charList: Character[] = [];
-        try {
-          const adminRes = await api.get("/admin/characters");
-          charList = (adminRes.data || []).filter((c: Character) => !c.is_deleted && c.is_active);
-        } catch {
-          const publicRes = await api.get("/characters");
-          charList = publicRes.data || [];
-        }
-        setCharacters(charList);
-        if (charList.length > 0) {
-          const matched = targetCharacterId
-            ? charList.find((c) => c.id === targetCharacterId)
-            : null;
-          openCharacterChatRoom(matched || charList[0]);
-        }
-      } catch (err) {
-        console.error("Failed to load characters", err);
-      } finally {
-        setLoadingChars(false);
-      }
-    };
-    loadCharacters();
-    return () => cleanupWebSocket();
-  }, [cleanupWebSocket, targetCharacterId]);
-
   // Open persistent chat room
-  const openCharacterChatRoom = async (character: Character) => {
+  const openCharacterChatRoom = useCallback(async (character: Character) => {
     setSelectedChar(character);
     setLoadingHistory(true);
+    cleanupWebSocket();
 
     try {
       const res = await api.post("/conversations", { character_id: character.id });
@@ -225,7 +210,7 @@ function ChatStudioContent() {
       );
       setSessionTokens(totalTokens);
 
-      if (chatMode === "websocket") {
+      if (chatModeRef.current === "websocket") {
         connectWebSocket(convId);
       }
     } catch (err: any) {
@@ -233,7 +218,37 @@ function ChatStudioContent() {
     } finally {
       setLoadingHistory(false);
     }
-  };
+  }, [cleanupWebSocket, connectWebSocket]);
+
+  // Fetch all active characters (admin endpoint includes public & private) and open target character
+  useEffect(() => {
+    const loadCharacters = async () => {
+      setLoadingChars(true);
+      try {
+        let charList: Character[] = [];
+        try {
+          const adminRes = await api.get("/admin/characters");
+          charList = (adminRes.data || []).filter((c: Character) => !c.is_deleted && c.is_active !== false);
+        } catch {
+          const publicRes = await api.get("/characters");
+          charList = publicRes.data || [];
+        }
+        setCharacters(charList);
+        if (charList.length > 0) {
+          const matched = targetCharacterId
+            ? charList.find((c) => c.id === targetCharacterId)
+            : null;
+          openCharacterChatRoom(matched || charList[0]);
+        }
+      } catch (err) {
+        console.error("Failed to load characters", err);
+      } finally {
+        setLoadingChars(false);
+      }
+    };
+    loadCharacters();
+    return () => cleanupWebSocket();
+  }, [cleanupWebSocket, openCharacterChatRoom, targetCharacterId]);
 
   // Re-connect WebSocket if mode changes
   const handleModeSwitch = (mode: "websocket" | "rest") => {
@@ -274,7 +289,7 @@ function ChatStudioContent() {
     setSending(true);
 
     // MODE 1: WEBSOCKET REAL-TIME STREAMING
-    if (chatMode === "websocket" && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+    if (chatMode === "websocket" && wsConnected && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       try {
         wsRef.current.send(JSON.stringify({ content: userText }));
       } catch (err) {
@@ -446,9 +461,11 @@ function ChatStudioContent() {
                       <span className={`px-2 py-0.5 rounded text-[10px] border ${
                         wsConnected
                           ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
+                          : wsUnavailable
+                          ? "bg-zinc-800 text-zinc-300 border-zinc-700"
                           : "bg-amber-500/20 text-amber-400 border-amber-500/30"
                       }`}>
-                        {wsConnected ? "WS: CONNECTED" : "WS: CONNECTING..."}
+                        {wsConnected ? "WS: CONNECTED" : wsUnavailable ? "WS UNAVAILABLE (REST)" : "WS: CONNECTING..."}
                       </span>
                     )}
                   </h3>
